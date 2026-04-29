@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Accessibility Auditor</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Sora:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f14;
+    --surface: #161920;
+    --surface2: #1e2230;
+    --border: #2a2f42;
+    --accent: #4f8ef7;
+    --accent2: #3dd68c;
+    --warn: #f7a94f;
+    --danger: #f75f5f;
+    --text: #e8eaf2;
+    --muted: #7a8099;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Sora', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 15px; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Layout ── */
+  header {
+    padding: 1.5rem 2rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .logo {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .logo svg { width: 20px; height: 20px; }
+
+  header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: -.01em; }
+  header p  { font-size: .8rem; color: var(--muted); margin-top: 1px; }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 0;
+  }
+
+  aside {
+    border-right: 1px solid var(--border);
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    overflow-y: auto;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+  }
+
+  .panel-title {
+    font-size: .7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+
+  /* ── Form ── */
+  label {
+    display: block;
+    font-size: .8rem;
+    color: var(--muted);
+    margin-bottom: .35rem;
+  }
+
+  input[type=text], input[type=number] {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: .55rem .75rem;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: .9rem;
+    outline: none;
+    transition: border-color .15s;
+  }
+  input:focus { border-color: var(--accent); }
+
+  .field { margin-bottom: 1rem; }
+  .field:last-child { margin-bottom: 0; }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+
+  button {
+    font-family: var(--sans);
+    cursor: pointer;
+    border: none;
+    border-radius: 8px;
+    font-size: .9rem;
+    font-weight: 500;
+    padding: .65rem 1.2rem;
+    transition: opacity .15s, transform .1s;
+  }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    width: 100%;
+    padding: .75rem;
+    font-size: 1rem;
+  }
+  .btn-primary:hover:not(:disabled) { opacity: .88; }
+
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--muted); }
+
+  /* ── Progress ── */
+  .progress-wrap {
+    background: var(--surface2);
+    border-radius: 100px;
+    height: 6px;
+    overflow: hidden;
+    margin: .75rem 0;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 100px;
+    transition: width .4s ease;
+    width: 0%;
+  }
+  .progress-bar.indeterminate {
+    width: 35%;
+    animation: slide 1.4s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(400%); }
+  }
+
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: .82rem;
+    color: var(--muted);
+    margin-top: .25rem;
+  }
+  .stat-row strong { color: var(--text); }
+
+  /* ── Log ── */
+  .log-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: .75rem;
+    color: #9ba5c9;
+    height: 200px;
+    overflow-y: auto;
+    padding: .75rem;
+    line-height: 1.7;
+  }
+  .log-box .err { color: var(--danger); }
+  .log-box .ok  { color: var(--accent2); }
+
+  /* ── Right panel ── */
+  .content {
+    padding: 1.5rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    overflow-y: auto;
+  }
+
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: .75rem;
+  }
+
+  .score-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    text-align: center;
+  }
+  .score-card .label { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .4rem; }
+  .score-card .value { font-size: 2rem; font-weight: 600; }
+  .score-card .sub   { font-size: .75rem; color: var(--muted); margin-top: .25rem; }
+  .score-good  .value { color: var(--accent2); }
+  .score-mid   .value { color: var(--warn); }
+  .score-bad   .value { color: var(--danger); }
+  .score-none  .value { color: var(--muted); }
+
+  /* ── Table ── */
+  .table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem;
+  }
+  .table-header h2 { font-size: 1rem; font-weight: 600; }
+
+  .filters {
+    display: flex;
+    gap: .5rem;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    padding: .3rem .7rem;
+    border-radius: 100px;
+    font-size: .75rem;
+    font-weight: 500;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .chip.active, .chip:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.error-chip.active   { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .chip.warning-chip.active { background: var(--warn);   border-color: var(--warn);   color: #111; }
+  .chip.notice-chip.active  { background: #7a8099;       border-color: #7a8099;       color: #fff; }
+
+  .search-wrap { position: relative; }
+  .search-wrap input { padding-left: 2rem; width: 200px; }
+  .search-wrap .ico {
+    position: absolute; left: .6rem; top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted); font-size: .85rem;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+
+  thead th {
+    background: var(--surface);
+    padding: .75rem 1rem;
+    text-align: left;
+    font-size: .7rem;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid var(--border);
+  }
+  thead th:hover { color: var(--text); }
+
+  tbody tr { border-bottom: 1px solid var(--border); }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--surface); }
+
+  td { padding: .65rem 1rem; vertical-align: top; }
+
+  .url-cell {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: .75rem;
+    color: var(--accent);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: .15rem .5rem;
+    border-radius: 100px;
+    font-size: .72rem;
+    font-weight: 500;
+  }
+  .badge-error   { background: #2d1616; color: var(--danger); border: 1px solid #4d2020; }
+  .badge-warning { background: #2b1f0a; color: var(--warn);   border: 1px solid #4d3510; }
+  .badge-notice  { background: #1e2230; color: var(--muted);  border: 1px solid var(--border); }
+  .badge-none    { background: #0e2118; color: var(--accent2); border: 1px solid #1a3d28; }
+
+  .score-cell {
+    font-family: var(--mono);
+    font-size: .82rem;
+    text-align: center;
+  }
+  .sc-good { color: var(--accent2); }
+  .sc-mid  { color: var(--warn); }
+  .sc-bad  { color: var(--danger); }
+  .sc-na   { color: var(--muted); }
+
+  .message-cell {
+    max-width: 320px;
+    color: var(--muted);
+    font-size: .78rem;
+    line-height: 1.5;
+  }
+
+  .empty-state {
+    padding: 4rem 2rem;
+    text-align: center;
+    color: var(--muted);
+  }
+  .empty-state .big { font-size: 2.5rem; margin-bottom: .75rem; opacity: .3; }
+  .empty-state p    { font-size: .9rem; }
+
+  /* ── Pagination ── */
+  .pagination {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .82rem;
+    color: var(--muted);
+  }
+  .pagination button { padding: .3rem .7rem; font-size: .8rem; }
+  .pagination .page-info { min-width: 100px; text-align: center; }
+
+  /* ── toast ── */
+  #toast {
+    position: fixed; bottom: 1.5rem; right: 1.5rem;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: .75rem 1.25rem;
+    font-size: .85rem;
+    display: none;
+    z-index: 999;
+    animation: fadeIn .2s;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* ── Connection status ── */
+  .conn-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    display: inline-block; margin-right: 6px;
+  }
+  .conn-ok   { background: var(--accent2); }
+  .conn-err  { background: var(--danger); }
+  .conn-wait { background: var(--warn); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="10" cy="10" r="8" stroke="white" stroke-width="1.5"/>
+      <path d="M10 6v4l3 2" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="10" cy="10" r="1.5" fill="white"/>
+    </svg>
+  </div>
+  <div>
+    <h1>Accessibility Auditor</h1>
+    <p id="conn-status"><span class="conn-dot conn-wait"></span>Connecting to server…</p>
+  </div>
+</header>
+
+<main>
+  <!-- ── Sidebar ── -->
+  <aside>
+
+    <div class="panel">
+      <div class="panel-title">Audit settings</div>
+
+      <div class="field">
+        <label for="url-input">Website URL</label>
+        <input type="text" id="url-input" placeholder="https://example.com" />
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label for="max-pages">Max pages (0 = all)</label>
+          <input type="number" id="max-pages" value="0" min="0" />
+        </div>
+        <div class="field">
+          <label for="concurrency">Concurrency</label>
+          <input type="number" id="concurrency" value="3" min="1" max="10" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="rate-limit">Delay between audits (seconds)</label>
+        <input type="number" id="rate-limit" value="0" min="0" max="60" step="0.5" />
+      </div>
+
+      <div class="field">
+        <label style="margin-bottom:.5rem;display:block">Tools to run</label>
+        <div style="display:flex;flex-direction:column;gap:.4rem">
+          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
+            <input type="checkbox" id="use-lighthouse" checked
+                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
+            Lighthouse
+            <span style="color:var(--muted);font-size:.78rem">(performance, accessibility score, SEO, best practices)</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
+            <input type="checkbox" id="use-pa11y" checked
+                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
+            pa11y
+            <span style="color:var(--muted);font-size:.78rem">(detailed accessibility issues)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="output-dir">Output folder</label>
+        <div style="display:flex;gap:.5rem;align-items:stretch">
+          <input type="text" id="output-dir" placeholder="Loading…" style="flex:1;min-width:0" readonly />
+          <button class="btn-secondary" onclick="browseFolder()" id="browse-btn"
+                  style="padding:.55rem .85rem;font-size:.8rem;white-space:nowrap;flex-shrink:0">
+            Browse…
+          </button>
+        </div>
+        <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">
+          CSV and pa11y reports will be saved here.
+        </div>
+      </div>
+
+      <div class="field" style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem">
+        <input type="checkbox" id="dry-run" style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--warn);appearance:checkbox;-webkit-appearance:checkbox" />
+        <label for="dry-run" style="margin:0;color:var(--text);cursor:pointer">
+          Dry run <span style="color:var(--muted);font-size:.78rem">(crawl only — discover pages without auditing)</span>
+        </label>
+      </div>
+
+      <div style="display:flex;gap:.5rem">
+        <button class="btn-primary" id="start-btn" onclick="startAudit()" style="flex:1">Run audit</button>
+        <button class="btn-secondary" id="dryrun-btn" onclick="startDryRun()" title="Crawl only — no auditing" style="padding:.75rem 1rem;font-size:.8rem">Dry run</button>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="panel" id="progress-panel" style="display:none">
+      <div class="panel-title" id="progress-title">Progress</div>
+      <div class="progress-wrap"><div class="progress-bar" id="pbar"></div></div>
+      <div class="stat-row">
+        <span id="p-label">Pages audited</span>
+        <strong><span id="p-done">0</span> / <span id="p-total">?</span></strong>
+      </div>
+      <div class="stat-row" style="margin-top:.35rem">
+        <span>Elapsed</span>
+        <strong id="p-elapsed">0s</strong>
+      </div>
+    </div>
+
+    <!-- Log -->
+    <div class="panel" style="flex:1; min-height:0; display:flex; flex-direction:column;">
+      <div class="panel-title" style="display:flex;justify-content:space-between">
+        Live log
+        <button class="btn-secondary" style="padding:.2rem .6rem;font-size:.7rem;" onclick="clearLog()">Clear</button>
+      </div>
+      <div class="log-box" id="log-box">Waiting for audit to start…</div>
+    </div>
+
+    <!-- Download -->
+    <div id="dl-section" style="display:none">
+      <button class="btn-secondary" style="width:100%" onclick="downloadCSV()">⬇ Download CSV results</button>
+    </div>
+
+  </aside>
+
+  <!-- ── Main content ── -->
+  <div class="content">
+
+    <!-- Summary cards -->
+    <div id="summary-area" style="display:none">
+      <div class="summary-grid">
+        <div class="score-card" id="card-pages">
+          <div class="label">Pages audited</div>
+          <div class="value" id="sv-pages">—</div>
+          <div class="sub">total</div>
+        </div>
+        <div class="score-card" id="card-issues">
+          <div class="label">Total issues</div>
+          <div class="value" id="sv-issues">—</div>
+          <div class="sub">pa11y findings</div>
+        </div>
+        <div class="score-card" id="card-a11y">
+          <div class="label">Avg accessibility</div>
+          <div class="value" id="sv-a11y">—</div>
+          <div class="sub">lighthouse score</div>
+        </div>
+        <div class="score-card" id="card-perf">
+          <div class="label">Avg performance</div>
+          <div class="value" id="sv-perf">—</div>
+          <div class="sub">lighthouse score</div>
+        </div>
+        <div class="score-card" id="card-seo">
+          <div class="label">Avg SEO</div>
+          <div class="value" id="sv-seo">—</div>
+          <div class="sub">lighthouse score</div>
+        </div>
+        <div class="score-card" id="card-bp">
+          <div class="label">Best practices</div>
+          <div class="value" id="sv-bp">—</div>
+          <div class="sub">lighthouse score</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results table -->
+    <div id="results-area">
+      <div class="table-header">
+        <h2>Results <span id="result-count" style="color:var(--muted);font-weight:400;font-size:.85rem"></span></h2>
+        <div class="filters">
+          <span class="chip active" data-filter="all" onclick="setFilter('all', this)">All</span>
+          <span class="chip error-chip" data-filter="error" onclick="setFilter('error', this)">Errors</span>
+          <span class="chip warning-chip" data-filter="warning" onclick="setFilter('warning', this)">Warnings</span>
+          <span class="chip notice-chip" data-filter="notice" onclick="setFilter('notice', this)">Notices</span>
+          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean pages</span>
+        </div>
+        <div class="search-wrap">
+          <span class="ico">⌕</span>
+          <input type="text" id="search-input" placeholder="Filter URLs…" oninput="onSearch()" />
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:.75rem">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="sortBy('url')">URL ↕</th>
+              <th onclick="sortBy('issue_type')">Type ↕</th>
+              <th onclick="sortBy('accessibility_score')" style="text-align:center">A11y ↕</th>
+              <th onclick="sortBy('performance')" style="text-align:center">Perf ↕</th>
+              <th onclick="sortBy('seo')" style="text-align:center">SEO ↕</th>
+              <th onclick="sortBy('best_practices')" style="text-align:center">BP ↕</th>
+              <th>Issue</th>
+            </tr>
+          </thead>
+          <tbody id="result-tbody">
+            <tr><td colspan="7">
+              <div class="empty-state">
+                <div class="big">◎</div>
+                <p>Run an audit to see results here.</p>
+              </div>
+            </td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:.75rem;flex-wrap:wrap;gap:.5rem">
+        <div class="pagination" id="pagination"></div>
+        <div style="font-size:.78rem;color:var(--muted)" id="showing-label"></div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const API = 'http://localhost:5000/api';
+let allResults = [];
+let filtered   = [];
+let sortKey    = 'url';
+let sortAsc    = true;
+let filterType = 'all';
+let searchQ    = '';
+let page       = 1;
+const PAGE_SIZE = 50;
+let pollTimer  = null;
+
+// ── Connection check ────────────────────────────────────────────────────────
+async function checkConn() {
+  try {
+    const r = await fetch(`${API}/status`, { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      document.getElementById('conn-status').innerHTML =
+        '<span class="conn-dot conn-ok"></span>Server connected';
+      return true;
+    }
+  } catch {}
+  document.getElementById('conn-status').innerHTML =
+    '<span class="conn-dot conn-err"></span>Cannot reach server — start audit_server.py first';
+  return false;
+}
+
+// ── Start audit ─────────────────────────────────────────────────────────────
+async function startAudit() {
+  const url = document.getElementById('url-input').value.trim();
+  if (!url) { showToast('Please enter a URL'); return; }
+  const useLH  = document.getElementById('use-lighthouse').checked;
+  const usePa  = document.getElementById('use-pa11y').checked;
+  if (!useLH && !usePa) { showToast('Please select at least one tool to run'); return; }
+
+  const ok = await checkConn();
+  if (!ok) { showToast('Server not reachable'); return; }
+
+  document.getElementById('start-btn').disabled = true;
+  document.getElementById('dryrun-btn').disabled = true;
+  document.getElementById('progress-panel').style.display = 'block';
+  document.getElementById('summary-area').style.display = 'none';
+  document.getElementById('dl-section').style.display = 'none';
+  document.getElementById('log-box').textContent = '';
+  allResults = []; filtered = [];
+  renderTable();
+
+  const body = {
+    url,
+    max_pages:         +document.getElementById('max-pages').value,
+    concurrency:       +document.getElementById('concurrency').value,
+    output_dir:        document.getElementById('output-dir').value.trim(),
+    rate_limit_delay:  +document.getElementById('rate-limit').value,
+    dry_run:           document.getElementById('dry-run').checked,
+    use_lighthouse:    document.getElementById('use-lighthouse').checked,
+    use_pa11y:         document.getElementById('use-pa11y').checked,
+  };
+
+  const r = await fetch(`${API}/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+
+  if (!r || !r.ok) {
+    const msg = r ? (await r.json().catch(() => ({}))).error : 'Server error';
+    showToast(msg || 'Failed to start audit');
+    document.getElementById('start-btn').disabled = false;
+    document.getElementById('dryrun-btn').disabled = false;
+    return;
+  }
+
+  startPolling();
+}
+
+async function startDryRun() {
+  document.getElementById('dry-run').checked = true;
+  await startAudit();
+  document.getElementById('dry-run').checked = false;
+}
+
+// ── Polling ─────────────────────────────────────────────────────────────────
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(poll, 1500);
+}
+
+async function poll() {
+  try {
+    const [sRes, lRes] = await Promise.all([
+      fetch(`${API}/status`).then(r => r.json()),
+      fetch(`${API}/log`).then(r => r.json()),
+    ]);
+    updateProgress(sRes);
+    updateLog(lRes.log || []);
+
+    if (sRes.done) {
+      clearInterval(pollTimer);
+      document.getElementById('start-btn').disabled = false;
+      document.getElementById('dryrun-btn').disabled = false;
+      const rRes = await fetch(`${API}/results`).then(r => r.json());
+      allResults = rRes.results || [];
+      if (sRes.dry_run) {
+        // Dry run: just show the URL list, no score summary
+        document.getElementById('summary-area').style.display = 'none';
+        document.getElementById('dl-section').style.display = 'none';
+        applyFilters();
+        showToast(`Dry run complete — ${allResults.length} pages found`);
+      } else {
+        buildSummary();
+        applyFilters();
+        document.getElementById('summary-area').style.display = 'block';
+        document.getElementById('dl-section').style.display = 'block';
+        showToast(sRes.error ? `Error: ${sRes.error}` : `Audit complete — ${allResults.length} rows`);
+      }
+    }
+  } catch {}
+}
+
+function updateProgress(s) {
+  const pbar  = document.getElementById('pbar');
+  const done  = s.audited_urls || 0;
+  const total = s.total_urls || 0;
+  document.getElementById('p-done').textContent  = done;
+  document.getElementById('p-total').textContent = total || '?';
+  document.getElementById('p-elapsed').textContent = s.elapsed_seconds + 's';
+  document.getElementById('p-label').textContent = s.dry_run ? 'Pages crawled' : 'Pages audited';
+  document.getElementById('progress-title').textContent = s.dry_run ? 'Crawling (dry run)' : 'Progress';
+
+  if (total > 0) {
+    pbar.classList.remove('indeterminate');
+    pbar.style.width = Math.round((done / total) * 100) + '%';
+  } else {
+    pbar.classList.add('indeterminate');
+    pbar.style.width = '';
+  }
+}
+
+function updateLog(lines) {
+  const box = document.getElementById('log-box');
+  box.innerHTML = lines.map(l => {
+    const cls = l.includes('ERROR') ? 'err' : l.includes('Done') || l.includes('complete') ? 'ok' : '';
+    return `<div class="${cls}">${escHtml(l)}</div>`;
+  }).join('') || 'Waiting…';
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById('log-box').textContent = '';
+}
+
+// ── Summary cards ────────────────────────────────────────────────────────────
+function buildSummary() {
+  const pages = new Set(allResults.map(r => r.url)).size;
+  const issues = allResults.filter(r => r.issue_type && r.issue_type !== 'none').length;
+
+  const withScores = allResults.filter(r => r.accessibility_score !== '');
+  const avg = key => {
+    const vals = withScores.map(r => +r[key]).filter(v => !isNaN(v) && v > 0);
+    return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  };
+
+  setScoreCard('sv-pages', 'card-pages', pages, null);
+  setScoreCard('sv-issues', 'card-issues', issues, null);
+  setScoreCard('sv-a11y',   'card-a11y',   avg('accessibility_score'), '%');
+  setScoreCard('sv-perf',   'card-perf',   avg('performance'), '%');
+  setScoreCard('sv-seo',    'card-seo',    avg('seo'), '%');
+  setScoreCard('sv-bp',     'card-bp',     avg('best_practices'), '%');
+}
+
+function setScoreCard(valId, cardId, val, suffix) {
+  const el = document.getElementById(valId);
+  const card = document.getElementById(cardId);
+  if (val === null || val === undefined) {
+    el.textContent = '—';
+    card.className = 'score-card score-none';
+    return;
+  }
+  el.textContent = val + (suffix || '');
+  card.className = 'score-card ' + (
+    val >= 90 ? 'score-good' : val >= 50 ? 'score-mid' : 'score-bad'
+  );
+}
+
+// ── Table / filtering / sorting ──────────────────────────────────────────────
+function setFilter(type, el) {
+  filterType = type;
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  page = 1;
+  applyFilters();
+}
+
+function onSearch() {
+  searchQ = document.getElementById('search-input').value.toLowerCase();
+  page = 1;
+  applyFilters();
+}
+
+function sortBy(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = true; }
+  applyFilters();
+}
+
+function applyFilters() {
+  filtered = allResults.filter(r => {
+    const typeOk = filterType === 'all' || r.issue_type === filterType;
+    const searchOk = !searchQ || r.url.toLowerCase().includes(searchQ);
+    return typeOk && searchOk;
+  });
+
+  filtered.sort((a, b) => {
+    let va = a[sortKey] ?? '', vb = b[sortKey] ?? '';
+    if (!isNaN(+va) && !isNaN(+vb)) { va = +va; vb = +vb; }
+    if (va < vb) return sortAsc ? -1 : 1;
+    if (va > vb) return sortAsc ? 1 : -1;
+    return 0;
+  });
+
+  document.getElementById('result-count').textContent =
+    filtered.length ? `(${filtered.length} rows)` : '';
+  renderTable();
+  renderPagination();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('result-tbody');
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="big">◎</div><p>${allResults.length ? 'No rows match your filters.' : 'Run an audit to see results here.'}</p></div></td></tr>`;
+    document.getElementById('showing-label').textContent = '';
+    return;
+  }
+
+  const start = (page - 1) * PAGE_SIZE;
+  const slice = filtered.slice(start, start + PAGE_SIZE);
+
+  document.getElementById('showing-label').textContent =
+    `Showing ${start + 1}–${Math.min(start + PAGE_SIZE, filtered.length)} of ${filtered.length}`;
+
+  tbody.innerHTML = slice.map(r => `
+    <tr>
+      <td class="url-cell" title="${escHtml(r.url)}">${escHtml(r.url)}</td>
+      <td>${typeBadge(r.issue_type)}</td>
+      <td class="score-cell ${scoreClass(r.accessibility_score)}">${fmtScore(r.accessibility_score)}</td>
+      <td class="score-cell ${scoreClass(r.performance)}">${fmtScore(r.performance)}</td>
+      <td class="score-cell ${scoreClass(r.seo)}">${fmtScore(r.seo)}</td>
+      <td class="score-cell ${scoreClass(r.best_practices)}">${fmtScore(r.best_practices)}</td>
+      <td class="message-cell">${escHtml(r.issue_message || '')}</td>
+    </tr>`).join('');
+}
+
+function renderPagination() {
+  const total = Math.ceil(filtered.length / PAGE_SIZE);
+  const pag = document.getElementById('pagination');
+  if (total <= 1) { pag.innerHTML = ''; return; }
+  pag.innerHTML = `
+    <button class="btn-secondary" onclick="goPage(${page - 1})" ${page === 1 ? 'disabled' : ''}>‹ Prev</button>
+    <span class="page-info">Page ${page} of ${total}</span>
+    <button class="btn-secondary" onclick="goPage(${page + 1})" ${page === total ? 'disabled' : ''}>Next ›</button>`;
+}
+
+function goPage(n) {
+  const total = Math.ceil(filtered.length / PAGE_SIZE);
+  page = Math.max(1, Math.min(n, total));
+  renderTable();
+  renderPagination();
+}
+
+// ── Download ─────────────────────────────────────────────────────────────────
+function downloadCSV() {
+  const dir = document.getElementById('output-dir').value.trim();
+  const fname = dir ? dir + '/accessibility_audit.csv' : 'accessibility_audit.csv';
+  window.open(`${API}/download/csv?file=${encodeURIComponent(fname)}`);
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function typeBadge(type) {
+  const t = (type || 'none').toLowerCase();
+  const cls = t === 'error' ? 'badge-error' : t === 'warning' ? 'badge-warning' : t === 'notice' ? 'badge-notice' : 'badge-none';
+  return `<span class="badge ${cls}">${escHtml(t)}</span>`;
+}
+
+function fmtScore(v) {
+  if (v === '' || v === null || v === undefined) return '—';
+  const n = +v;
+  return isNaN(n) ? '—' : n + '%';
+}
+
+function scoreClass(v) {
+  const n = +v;
+  if (isNaN(n) || v === '') return 'sc-na';
+  return n >= 90 ? 'sc-good' : n >= 50 ? 'sc-mid' : 'sc-bad';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 4000);
+}
+
+// ── Folder picker ────────────────────────────────────────────────────────────
+async function browseFolder() {
+  document.getElementById('browse-btn').disabled = true;
+  document.getElementById('browse-btn').textContent = '…';
+  try {
+    const r = await fetch(`${API}/browse-folder`, { method: 'POST',
+      signal: AbortSignal.timeout(65000) });
+    const data = await r.json();
+    if (data.path) {
+      document.getElementById('output-dir').value = data.path;
+    }
+  } catch (e) {
+    showToast('Could not open folder picker');
+  } finally {
+    document.getElementById('browse-btn').disabled = false;
+    document.getElementById('browse-btn').textContent = 'Browse…';
+  }
+}
+
+async function loadDefaultDir() {
+  try {
+    const r = await fetch(`${API}/default-output-dir`,
+      { signal: AbortSignal.timeout(3000) });
+    const data = await r.json();
+    if (data.path) document.getElementById('output-dir').value = data.path;
+  } catch {}
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+checkConn();
+loadDefaultDir();
+setInterval(checkConn, 10000);
+</script>
+</body>
+</html>
