@@ -16,7 +16,7 @@
     --warn: #f7a94f;
     --danger: #f75f5f;
     --text: #e8eaf2;
-    --muted: #7a8099;
+    --muted: #9ba5c9;
     --mono: 'DM Mono', monospace;
     --sans: 'Sora', sans-serif;
   }
@@ -251,7 +251,7 @@
   .chip.active, .chip:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
   .chip.error-chip.active   { background: var(--danger); border-color: var(--danger); color: #fff; }
   .chip.warning-chip.active { background: var(--warn);   border-color: var(--warn);   color: #111; }
-  .chip.notice-chip.active  { background: #7a8099;       border-color: #7a8099;       color: #fff; }
+  .chip.notice-chip.active  { background: #9ba5c9;       border-color: #9ba5c9;       color: #fff; }
 
   .search-wrap { position: relative; }
   .search-wrap input { padding-left: 2rem; width: 200px; }
@@ -371,6 +371,77 @@
   .conn-ok   { background: var(--accent2); }
   .conn-err  { background: var(--danger); }
   .conn-wait { background: var(--warn); }
+
+  /* ── Checks grid ── */
+  .checks-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    cursor: pointer;
+    transition: background .12s;
+    margin: 0;
+  }
+  .check-item:hover { background: rgba(255,255,255,.04); }
+  .check-item + .check-item { border-top: 1px solid var(--border); }
+
+  .check-item .chk {
+    width: 13px; height: 13px;
+    min-width: 13px; min-height: 13px;
+    margin-top: 3px;
+    cursor: pointer;
+    accent-color: var(--accent);
+    appearance: checkbox;
+    -webkit-appearance: checkbox;
+  }
+
+  .check-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .check-name {
+    font-size: .82rem;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .check-desc {
+    font-size: .72rem;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
+  .check-sub .check-name,
+  .check-sub .check-desc { font-size: .75rem; }
+
+  .threshold-input {
+    width: 46px;
+    padding: 1px 4px;
+    font-size: .72rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: var(--mono);
+    display: inline-block;
+    vertical-align: baseline;
+  }
+  .threshold-input:focus { outline: none; border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -418,20 +489,79 @@
       </div>
 
       <div class="field">
-        <label style="margin-bottom:.5rem;display:block">Tools to run</label>
-        <div style="display:flex;flex-direction:column;gap:.4rem">
-          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
-            <input type="checkbox" id="use-lighthouse" checked
-                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
-            Lighthouse
-            <span style="color:var(--muted);font-size:.78rem">(performance, accessibility score, SEO, best practices)</span>
+        <label style="margin-bottom:.4rem;display:block">Checks to run</label>
+        <div class="checks-grid">
+
+          <label class="check-item">
+            <input type="checkbox" id="use-lighthouse" checked class="chk" />
+            <span class="check-body">
+              <span class="check-name">Lighthouse</span>
+              <span class="check-desc">Accessibility, performance, SEO &amp; best practice scores</span>
+            </span>
           </label>
-          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
-            <input type="checkbox" id="use-pa11y" checked
-                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
-            pa11y
-            <span style="color:var(--muted);font-size:.78rem">(detailed accessibility issues)</span>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-pa11y" checked class="chk" />
+            <span class="check-body">
+              <span class="check-name">Accessibility issues</span>
+              <span class="check-desc">Detailed WCAG violations via axe-core</span>
+            </span>
           </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-broken-links" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Broken links</span>
+              <span class="check-desc">Flags 4xx/5xx on internal links</span>
+            </span>
+          </label>
+
+          <label class="check-item check-sub" id="ext-links-label" style="opacity:.4;pointer-events:none">
+            <input type="checkbox" id="check-external-links" disabled class="chk" style="margin-left:12px" />
+            <span class="check-body">
+              <span class="check-name">Include external links</span>
+              <span class="check-desc">Slower — may be rate-limited</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-seo" class="chk" />
+            <span class="check-body">
+              <span class="check-name">SEO &amp; metadata</span>
+              <span class="check-desc">Titles, descriptions, H1s, canonicals, OG tags</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-content-quality" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Content quality</span>
+              <span class="check-desc">Reading grade level &amp; thin content
+                (&lt;<input type="number" id="thin-threshold" value="50" min="1" max="500"
+                  class="threshold-input" onclick="event.stopPropagation()" /> words)
+              </span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-anomalies" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Anomalies</span>
+              <span class="check-desc">Placeholder copy, missing alt text, mixed content</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-performance" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Response time</span>
+              <span class="check-desc">Flag pages slower than
+                <input type="number" id="slow-threshold" value="3000" min="500" max="30000" step="500"
+                  class="threshold-input" onclick="event.stopPropagation()" /> ms
+              </span>
+            </span>
+          </label>
+
         </div>
       </div>
 
@@ -449,16 +579,11 @@
         </div>
       </div>
 
-      <div class="field" style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem">
-        <input type="checkbox" id="dry-run" style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--warn);appearance:checkbox;-webkit-appearance:checkbox" />
-        <label for="dry-run" style="margin:0;color:var(--text);cursor:pointer">
-          Dry run <span style="color:var(--muted);font-size:.78rem">(crawl only — discover pages without auditing)</span>
-        </label>
-      </div>
-
       <div style="display:flex;gap:.5rem">
         <button class="btn-primary" id="start-btn" onclick="startAudit()" style="flex:1">Run audit</button>
-        <button class="btn-secondary" id="dryrun-btn" onclick="startDryRun()" title="Crawl only — no auditing" style="padding:.75rem 1rem;font-size:.8rem">Dry run</button>
+        <button class="btn-secondary" id="dryrun-btn" onclick="startDryRun()"
+                title="Crawl only — discover pages without auditing"
+                style="padding:.75rem 1rem;font-size:.8rem">Dry run</button>
       </div>
     </div>
 
@@ -540,7 +665,12 @@
           <span class="chip error-chip" data-filter="error" onclick="setFilter('error', this)">Errors</span>
           <span class="chip warning-chip" data-filter="warning" onclick="setFilter('warning', this)">Warnings</span>
           <span class="chip notice-chip" data-filter="notice" onclick="setFilter('notice', this)">Notices</span>
-          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean pages</span>
+          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean</span>
+          <span class="chip" data-filter="broken_links" onclick="setFilter('broken_links', this)">Links</span>
+          <span class="chip" data-filter="seo_metadata" onclick="setFilter('seo_metadata', this)">SEO</span>
+          <span class="chip" data-filter="content_quality" onclick="setFilter('content_quality', this)">Content</span>
+          <span class="chip" data-filter="anomalies" onclick="setFilter('anomalies', this)">Anomalies</span>
+          <span class="chip" data-filter="performance" onclick="setFilter('performance', this)">Perf</span>
         </div>
         <div class="search-wrap">
           <span class="ico">⌕</span>
@@ -553,16 +683,19 @@
           <thead>
             <tr>
               <th onclick="sortBy('url')">URL ↕</th>
+              <th onclick="sortBy('source')">Source ↕</th>
               <th onclick="sortBy('issue_type')">Type ↕</th>
               <th onclick="sortBy('accessibility_score')" style="text-align:center">A11y ↕</th>
               <th onclick="sortBy('performance')" style="text-align:center">Perf ↕</th>
-              <th onclick="sortBy('seo')" style="text-align:center">SEO ↕</th>
+              <th onclick="sortBy('seo_score')" style="text-align:center">SEO ↕</th>
               <th onclick="sortBy('best_practices')" style="text-align:center">BP ↕</th>
+              <th onclick="sortBy('reading_grade')" style="text-align:center">Grade ↕</th>
+              <th onclick="sortBy('response_time_ms')" style="text-align:center">ms ↕</th>
               <th>Issue</th>
             </tr>
           </thead>
           <tbody id="result-tbody">
-            <tr><td colspan="7">
+            <tr><td colspan="10">
               <div class="empty-state">
                 <div class="big">◎</div>
                 <p>Run an audit to see results here.</p>
@@ -614,9 +747,10 @@ async function checkConn() {
 async function startAudit() {
   const url = document.getElementById('url-input').value.trim();
   if (!url) { showToast('Please enter a URL'); return; }
-  const useLH  = document.getElementById('use-lighthouse').checked;
-  const usePa  = document.getElementById('use-pa11y').checked;
-  if (!useLH && !usePa) { showToast('Please select at least one tool to run'); return; }
+  const anyCheck = ['use-lighthouse','use-pa11y','use-broken-links',
+    'use-seo','use-content-quality','use-anomalies','use-performance']
+    .some(id => document.getElementById(id).checked);
+  if (!anyCheck) { showToast('Please select at least one check to run'); return; }
 
   const ok = await checkConn();
   if (!ok) { showToast('Server not reachable'); return; }
@@ -632,13 +766,21 @@ async function startAudit() {
 
   const body = {
     url,
-    max_pages:         +document.getElementById('max-pages').value,
-    concurrency:       +document.getElementById('concurrency').value,
-    output_dir:        document.getElementById('output-dir').value.trim(),
-    rate_limit_delay:  +document.getElementById('rate-limit').value,
-    dry_run:           document.getElementById('dry-run').checked,
-    use_lighthouse:    document.getElementById('use-lighthouse').checked,
-    use_pa11y:         document.getElementById('use-pa11y').checked,
+    max_pages:            +document.getElementById('max-pages').value,
+    concurrency:          +document.getElementById('concurrency').value,
+    output_dir:           document.getElementById('output-dir').value.trim(),
+    rate_limit_delay:     +document.getElementById('rate-limit').value,
+    dry_run:              false,
+    use_lighthouse:       document.getElementById('use-lighthouse').checked,
+    use_pa11y:            document.getElementById('use-pa11y').checked,
+    use_broken_links:     document.getElementById('use-broken-links').checked,
+    check_external_links: document.getElementById('check-external-links').checked,
+    use_seo:              document.getElementById('use-seo').checked,
+    use_content_quality:  document.getElementById('use-content-quality').checked,
+    use_anomalies:        document.getElementById('use-anomalies').checked,
+    use_performance:      document.getElementById('use-performance').checked,
+    thin_threshold:       +document.getElementById('thin-threshold').value || 50,
+    slow_threshold_ms:    +document.getElementById('slow-threshold').value || 3000,
   };
 
   const r = await fetch(`${API}/start`, {
@@ -659,9 +801,48 @@ async function startAudit() {
 }
 
 async function startDryRun() {
-  document.getElementById('dry-run').checked = true;
-  await startAudit();
-  document.getElementById('dry-run').checked = false;
+  // Same as startAudit but forces dry_run: true
+  const url = document.getElementById('url-input').value.trim();
+  if (!url) { showToast('Please enter a URL'); return; }
+
+  const ok = await checkConn();
+  if (!ok) { showToast('Server not reachable'); return; }
+
+  document.getElementById('start-btn').disabled = true;
+  document.getElementById('dryrun-btn').disabled = true;
+  document.getElementById('progress-panel').style.display = 'block';
+  document.getElementById('summary-area').style.display = 'none';
+  document.getElementById('dl-section').style.display = 'none';
+  document.getElementById('log-box').textContent = '';
+  allResults = []; filtered = [];
+  renderTable();
+
+  const body = {
+    url,
+    max_pages:        +document.getElementById('max-pages').value,
+    concurrency:      +document.getElementById('concurrency').value,
+    output_dir:       document.getElementById('output-dir').value.trim(),
+    rate_limit_delay: +document.getElementById('rate-limit').value,
+    dry_run:          true,
+    use_lighthouse:   false,
+    use_pa11y:        false,
+  };
+
+  const r = await fetch(`${API}/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+
+  if (!r || !r.ok) {
+    const msg = r ? (await r.json().catch(() => ({}))).error : 'Server error';
+    showToast(msg || 'Failed to start dry run');
+    document.getElementById('start-btn').disabled = false;
+    document.getElementById('dryrun-btn').disabled = false;
+    return;
+  }
+
+  startPolling();
 }
 
 // ── Polling ─────────────────────────────────────────────────────────────────
@@ -749,7 +930,7 @@ function buildSummary() {
   setScoreCard('sv-issues', 'card-issues', issues, null);
   setScoreCard('sv-a11y',   'card-a11y',   avg('accessibility_score'), '%');
   setScoreCard('sv-perf',   'card-perf',   avg('performance'), '%');
-  setScoreCard('sv-seo',    'card-seo',    avg('seo'), '%');
+  setScoreCard('sv-seo',    'card-seo',    avg('seo_score'), '%');
   setScoreCard('sv-bp',     'card-bp',     avg('best_practices'), '%');
 }
 
@@ -789,8 +970,12 @@ function sortBy(key) {
 }
 
 function applyFilters() {
+  const sourceFilters = new Set(['broken_links','seo_metadata','content_quality','anomalies','performance']);
   filtered = allResults.filter(r => {
-    const typeOk = filterType === 'all' || r.issue_type === filterType;
+    let typeOk;
+    if (filterType === 'all') typeOk = true;
+    else if (sourceFilters.has(filterType)) typeOk = r.source === filterType;
+    else typeOk = r.issue_type === filterType;
     const searchOk = !searchQ || r.url.toLowerCase().includes(searchQ);
     return typeOk && searchOk;
   });
@@ -812,7 +997,7 @@ function applyFilters() {
 function renderTable() {
   const tbody = document.getElementById('result-tbody');
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="big">◎</div><p>${allResults.length ? 'No rows match your filters.' : 'Run an audit to see results here.'}</p></div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10"><div class="empty-state"><div class="big">◎</div><p>${allResults.length ? 'No rows match your filters.' : 'Run an audit to see results here.'}</p></div></td></tr>`;
     document.getElementById('showing-label').textContent = '';
     return;
   }
@@ -826,11 +1011,14 @@ function renderTable() {
   tbody.innerHTML = slice.map(r => `
     <tr>
       <td class="url-cell" title="${escHtml(r.url)}">${escHtml(r.url)}</td>
+      <td>${sourceBadge(r.source)}</td>
       <td>${typeBadge(r.issue_type)}</td>
       <td class="score-cell ${scoreClass(r.accessibility_score)}">${fmtScore(r.accessibility_score)}</td>
       <td class="score-cell ${scoreClass(r.performance)}">${fmtScore(r.performance)}</td>
-      <td class="score-cell ${scoreClass(r.seo)}">${fmtScore(r.seo)}</td>
+      <td class="score-cell ${scoreClass(r.seo_score)}">${fmtScore(r.seo_score)}</td>
       <td class="score-cell ${scoreClass(r.best_practices)}">${fmtScore(r.best_practices)}</td>
+      <td class="score-cell ${r.reading_grade ? (r.reading_grade > 14 ? 'sc-bad' : r.reading_grade > 10 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.reading_grade || '&#8212;'}</td>
+      <td class="score-cell ${r.response_time_ms ? (r.response_time_ms > 3000 ? 'sc-bad' : r.response_time_ms > 1500 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.response_time_ms ? r.response_time_ms+'ms' : '&#8212;'}</td>
       <td class="message-cell">${escHtml(r.issue_message || '')}</td>
     </tr>`).join('');
 }
@@ -860,6 +1048,19 @@ function downloadCSV() {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+function sourceBadge(source) {
+  const s = (source || '').toLowerCase();
+  const colors = {
+    'pa11y': '#1a3a5c', 'axe': '#1a3a5c', 'lighthouse': '#1a2e4a',
+    'broken_links': '#3d1a1a', 'seo_metadata': '#1a2e1a',
+    'content_quality': '#2e1a3d', 'anomalies': '#3d2e1a',
+    'performance': '#1a3d3d',
+  };
+  const bg = colors[s] || 'var(--surface2)';
+  const label = s || 'none';
+  return `<span class="badge" style="background:${bg};border:none;font-size:.68rem">${escHtml(label)}</span>`;
+}
+
 function typeBadge(type) {
   const t = (type || 'none').toLowerCase();
   const cls = t === 'error' ? 'badge-error' : t === 'warning' ? 'badge-warning' : t === 'notice' ? 'badge-notice' : 'badge-none';
@@ -916,6 +1117,16 @@ async function loadDefaultDir() {
     if (data.path) document.getElementById('output-dir').value = data.path;
   } catch {}
 }
+
+// ── Checkbox dependencies ────────────────────────────────────────────────────
+document.getElementById('use-broken-links').addEventListener('change', function() {
+  const ext = document.getElementById('check-external-links');
+  const lbl = document.getElementById('ext-links-label');
+  ext.disabled = !this.checked;
+  lbl.style.opacity = this.checked ? '1' : '0.4';
+  lbl.style.pointerEvents = this.checked ? 'auto' : 'none';
+  if (!this.checked) ext.checked = false;
+});
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 checkConn();

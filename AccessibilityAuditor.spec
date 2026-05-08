@@ -15,6 +15,8 @@ datas = [
     ("audit_gui.html",            "."),
     ("rthook_multiprocessing.py", "."),
     ("icon.icns",                 "."),
+    ("qa_checks.py",              "."),
+    ("page_auditor.py",          "."),
 ]
 
 hiddenimports = (
