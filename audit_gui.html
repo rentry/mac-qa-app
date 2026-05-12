@@ -727,6 +727,7 @@ let searchQ    = '';
 let page       = 1;
 const PAGE_SIZE = 50;
 let pollTimer  = null;
+let _lastWrittenCsv = '';
 
 // ── Connection check ────────────────────────────────────────────────────────
 async function checkConn() {
@@ -864,6 +865,7 @@ async function poll() {
       clearInterval(pollTimer);
       document.getElementById('start-btn').disabled = false;
       document.getElementById('dryrun-btn').disabled = false;
+      if (sRes.output_csv) _lastWrittenCsv = sRes.output_csv;
       const rRes = await fetch(`${API}/results`).then(r => r.json());
       allResults = rRes.results || [];
       if (sRes.dry_run) {
@@ -1042,8 +1044,9 @@ function goPage(n) {
 
 // ── Download ─────────────────────────────────────────────────────────────────
 function downloadCSV() {
-  const dir = document.getElementById('output-dir').value.trim();
-  const fname = dir ? dir + '/accessibility_audit.csv' : 'accessibility_audit.csv';
+  // Use the actual path the server wrote to (may differ from chosen dir
+  // if there was a permission error and it fell back to another location)
+  const fname = _lastWrittenCsv || (document.getElementById('output-dir').value.trim() + '/accessibility_audit.csv');
   window.open(`${API}/download/csv?file=${encodeURIComponent(fname)}`);
 }
 

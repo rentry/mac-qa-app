@@ -570,14 +570,35 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
         "performance", "accessibility_score", "best_practices", "seo_score",
         "response_time_ms", "word_count", "reading_grade", "pa11y_report",
     ]
-    Path(output_csv).parent.mkdir(parents=True, exist_ok=True)
-    with open(output_csv, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+
+    # Try the user-chosen path; fall back gracefully on permission errors
+    csv_candidates = [
+        output_csv,
+        str(Path.home() / "Documents" / Path(output_csv).name),
+        str(Path.home() / Path(output_csv).name),
+        str(Path("/tmp") / Path(output_csv).name),
+    ]
+    written_path = None
+    for candidate in csv_candidates:
+        try:
+            Path(candidate).parent.mkdir(parents=True, exist_ok=True)
+            with open(candidate, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(rows)
+            written_path = candidate
+            break
+        except (PermissionError, OSError) as e:
+            _log(f"Cannot write to {candidate}: {e} — trying next location...")
 
     _audit_state["results"] = rows
-    _log(f"Done! {len(rows)} rows written to {output_csv}")
+    _audit_state["output_csv"] = written_path or ""
+    if written_path:
+        if written_path != output_csv:
+            _log(f"Note: saved to {written_path} (could not write to {output_csv})")
+        _log(f"Done! {len(rows)} rows written to {written_path}")
+    else:
+        _log("ERROR: Could not write CSV to any location — check disk permissions")
 
 
 def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
@@ -596,6 +617,7 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
     _audit_state["total_urls"] = 0
     _audit_state["audited_urls"] = 0
     _audit_state["dry_run"] = dry_run
+    _audit_state["output_csv"] = ""  # filled in after write
 
     async def _run():
         try:
@@ -659,6 +681,7 @@ def status():
         "total_urls": _audit_state["total_urls"],
         "audited_urls": _audit_state["audited_urls"],
         "elapsed_seconds": elapsed,
+        "output_csv": _audit_state.get("output_csv", ""),
     })
 
 

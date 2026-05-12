@@ -96,6 +96,7 @@ app = BUNDLE(
     # Replace with your own .icns file path if you have one:
     icon="icon.icns",
     bundle_identifier="com.yourteam.accessibility-auditor",
+    entitlements_file="entitlements.plist",
     info_plist={
         "CFBundleName": "Accessibility Auditor",
         "CFBundleDisplayName": "Accessibility Auditor",
