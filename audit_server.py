@@ -438,8 +438,23 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                         "issue_message": issue.get("message", ""),
                         "issue_selector": issue.get("selector", ""),
                         "issue_context": issue.get("context", ""),
+<<<<<<< Updated upstream
                         "pa11y_report": report_path,
                     })
+=======
+                        "pa11y_report":  report_path})
+                for f in qa_findings:
+                    rows.append({**base_row,
+                        "source":        f["check"],
+                        "issue_type":    f["severity"],
+                        "issue_code":    f.get("code", f["check"]),
+                        "issue_message": f["message"],
+                        "issue_selector":"",
+                        "issue_context": f.get("detail", ""),
+                        "pa11y_report":  report_path})
+                if not issues and qa_findings:
+                    pass  # rows already appended above
+>>>>>>> Stashed changes
 
             if rate_limit_delay > 0:
                 await asyncio.sleep(rate_limit_delay)
