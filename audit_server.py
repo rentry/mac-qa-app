@@ -22,6 +22,7 @@ import csv
 import io
 import json
 import os
+import re
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -31,6 +32,18 @@ from urllib.parse import urljoin, urlparse, urlunparse
 import requests as req_lib
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
+
+try:
+    import qa_checks as _qa
+    QA_AVAILABLE = True
+except ImportError:
+    QA_AVAILABLE = False
+
+try:
+    import page_auditor as _pa_mod
+    PAGE_AUDITOR_AVAILABLE = True
+except ImportError:
+    PAGE_AUDITOR_AVAILABLE = False
 
 # ── Try to import the audit internals; gracefully fall back for dry-run ────────
 try:
@@ -163,16 +176,18 @@ def canonicalize(url: str) -> str:
     if not url:
         return ""
     p = urlparse(url)
-    host = p.netloc.lower().lstrip("www.")
+    host = p.netloc.lower().removeprefix("www.")
     scheme = "https" if p.scheme in ("http", "https") else p.scheme
-    cleaned = p._replace(scheme=scheme, netloc=host, query="", fragment="")
+    # Strip trailing slash from path unless it's the root "/"
+    path = p.path.rstrip("/") or "/"
+    cleaned = p._replace(scheme=scheme, netloc=host, path=path, query="", fragment="")
     return urlunparse(cleaned)
 
 
 def same_site(url1: str, url2: str, base: str) -> bool:
     try:
-        h1 = urlparse(url1).netloc.lower().lstrip("www.")
-        h2 = urlparse(base).netloc.lower().lstrip("www.")
+        h1 = urlparse(url1).netloc.lower().removeprefix("www.")
+        h2 = urlparse(base).netloc.lower().removeprefix("www.")
         return h1 != "" and h1 == h2
     except Exception:
         return False
@@ -335,8 +350,14 @@ async def run_cmd(cmd: list[str], timeout: int, retries: int = 3):
                 await proc.communicate()
                 return None, "Timed out", 1
             rc = proc.returncode
+            stdout_str = stdout.decode("utf-8", errors="replace")
+            stderr_str  = stderr.decode("utf-8", errors="replace")
             if rc in (0, 2):
-                return stdout.decode("utf-8", errors="replace"), stderr.decode("utf-8", errors="replace"), rc
+                return stdout_str, stderr_str, rc
+            # For non-zero exit, still return stdout if it looks like JSON
+            # (Lighthouse exits 1 with valid JSON on partial audit failures)
+            if stdout_str.strip().startswith("{"):
+                return stdout_str, stderr_str, rc
             _log(f"Command failed (attempt {attempt}/{retries}): {' '.join(cmd[:2])}")
         except Exception as e:
             _log(f"Subprocess error (attempt {attempt}): {e}")
@@ -363,7 +384,8 @@ async def run_lighthouse(url: str):
             "seo": round((cats.get("seo", {}).get("score") or 0) * 100),
         }
     except Exception as e:
-        _log(f"Lighthouse parse error: {e}")
+        snippet = (stdout or "")[:120].replace("\n", " ")
+        _log(f"Lighthouse parse error: {e} | stdout: {snippet}")
         return {}
 
 
@@ -395,53 +417,131 @@ async def run_pa11y(url: str, report_dir: str):
 
 async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                           output_csv: str, rate_limit_delay: float = 0.0,
-                          use_lighthouse: bool = True, use_pa11y: bool = True):
+                          use_lighthouse: bool = True, use_pa11y: bool = True,
+                          use_broken_links: bool = False, check_external_links: bool = False,
+                          use_seo: bool = False, use_content_quality: bool = False,
+                          use_anomalies: bool = False, use_performance: bool = False,
+                          thin_threshold: int = 50, slow_threshold_ms: int = 3000):
+
     semaphore = asyncio.Semaphore(concurrency)
+    # Lighthouse still needs its own Chrome; limit to 2 simultaneous
+    lh_semaphore = asyncio.Semaphore(2)
     rows = []
+    url_set = set(urls)
+
+    # Shared state for duplicate detection across pages (SEO checks)
+    all_titles: dict = {}
+    all_descs:  dict = {}
+    base_url = urls[0] if urls else ""
+
+    # Determine if we need page content for QA checks
+    need_content = QA_AVAILABLE and any([
+        use_broken_links, use_seo, use_content_quality, use_anomalies
+    ])
+    # Use page_auditor (Playwright+axe) when pa11y or any content check is needed
+    use_page_auditor = PAGE_AUDITOR_AVAILABLE and (use_pa11y or need_content or use_performance)
+
+    # Shared browser instance for all page audits
+    browser_pool = _pa_mod.BrowserPool() if use_page_auditor else None
 
     async def audit_one(url: str):
         async with semaphore:
             tools = []
-            if use_lighthouse: tools.append("Lighthouse")
-            if use_pa11y:      tools.append("pa11y")
-            _log(f"Auditing: {url} ({' + '.join(tools)})")
-            lh_task = asyncio.create_task(run_lighthouse(url)) if use_lighthouse else None
-            pa_task = asyncio.create_task(run_pa11y(url, report_dir)) if use_pa11y else None
-            scores      = await lh_task if lh_task else {}
-            issues, report_path = await pa_task if pa_task else ([], "")
+            if use_lighthouse:      tools.append("Lighthouse")
+            if use_pa11y:           tools.append("axe/pa11y")
+            if use_broken_links:    tools.append("links")
+            if use_seo:             tools.append("SEO")
+            if use_content_quality: tools.append("content")
+            if use_anomalies:       tools.append("anomalies")
+            if use_performance:     tools.append("perf")
+            _log(f"Auditing: {url} ({', '.join(tools) or 'dry'})")
+
+            # ── Page audit via shared Playwright browser ──────────────────────
+            issues, report_path = [], ""
+            soup, html, status_code, resp_time_ms = None, None, None, None
+
+            if use_page_auditor:
+                browser = await browser_pool.get_browser()
+                page_result = await _pa_mod.audit_page(
+                    url=url,
+                    report_dir=report_dir,
+                    browser=browser,
+                    run_axe=use_pa11y,
+                    need_content=(need_content or use_performance),
+                )
+                if use_pa11y:
+                    issues      = page_result["issues"]
+                    report_path = page_result["report_path"]
+                soup          = page_result["soup"]
+                html          = page_result["html"]
+                status_code   = page_result["status_code"]
+                resp_time_ms  = page_result["resp_time_ms"]
+
+            # ── Lighthouse (still its own Chrome, but throttled) ──────────────
+            async def _run_lh():
+                async with lh_semaphore:
+                    return await run_lighthouse(url)
+
+            lh_task = asyncio.create_task(_run_lh()) if use_lighthouse else None
+            scores  = await lh_task if lh_task else {}
+
+            # ── Run QA checks ─────────────────────────────────────────────────
+            qa_findings = []
+            if QA_AVAILABLE:
+                if soup is not None:
+                    if use_broken_links:
+                        qa_findings += await asyncio.get_event_loop().run_in_executor(
+                            None, lambda: _qa.check_broken_links(
+                                url, soup, base_url, check_external_links, url_set))
+                    if use_seo:
+                        qa_findings += _qa.check_seo_metadata(url, soup, all_titles, all_descs)
+                    if use_content_quality:
+                        qa_findings += _qa.check_content_quality(url, soup, thin_threshold)
+                    if use_anomalies:
+                        qa_findings += _qa.check_anomalies(url, soup, html or "")
+                if use_performance:
+                    qa_findings += _qa.check_performance(url, status_code, resp_time_ms, slow_threshold_ms)
+
             _audit_state["audited_urls"] += 1
 
-            if not issues:
-                rows.append({
-                    "url": url,
-                    "performance": scores.get("performance", ""),
-                    "accessibility_score": scores.get("accessibility", ""),
-                    "best_practices": scores.get("best_practices", ""),
-                    "seo": scores.get("seo", ""),
-                    "issue_type": "none",
-                    "issue_code": "",
-                    "issue_message": "",
-                    "issue_selector": "",
-                    "issue_context": "",
-                    "pa11y_report": report_path,
-                })
+            # ── Build rows ────────────────────────────────────────────────────
+            base_row = {
+                "url":                url,
+                "performance":        scores.get("performance", ""),
+                "accessibility_score":scores.get("accessibility", ""),
+                "best_practices":     scores.get("best_practices", ""),
+                "seo_score":          scores.get("seo", ""),
+                "response_time_ms":   resp_time_ms or "",
+                "word_count":         "",
+                "reading_grade":      "",
+            }
+
+            # Extract word count and reading grade from qa_findings for the base row
+            for f in qa_findings:
+                if f["check"] == "content_quality":
+                    if "Word count:" in f["detail"]:
+                        m = re.search(r"Word count: (\d+)", f["detail"])
+                        if m: base_row["word_count"] = m.group(1)
+                    if f["message"].startswith("Reading level:"):
+                        m = re.search(r"Grade ([\d.]+)", f["message"])
+                        if m: base_row["reading_grade"] = m.group(1)
+
+            # pa11y issues
+            if not issues and not qa_findings:
+                rows.append({**base_row,
+                    "source": "", "issue_type": "none",
+                    "issue_code": "", "issue_message": "",
+                    "issue_selector": "", "issue_context": "",
+                    "pa11y_report": report_path})
             else:
-                for issue in issues:
-                    rows.append({
-                        "url": url,
-                        "performance": scores.get("performance", ""),
-                        "accessibility_score": scores.get("accessibility", ""),
-                        "best_practices": scores.get("best_practices", ""),
-                        "seo": scores.get("seo", ""),
-                        "issue_type": issue.get("type", ""),
-                        "issue_code": issue.get("code", ""),
+                for issue in (issues or []):
+                    rows.append({**base_row,
+                        "source":        "pa11y",
+                        "issue_type":    issue.get("type", ""),
+                        "issue_code":    issue.get("code", ""),
                         "issue_message": issue.get("message", ""),
-                        "issue_selector": issue.get("selector", ""),
+                        "issue_selector":issue.get("selector", ""),
                         "issue_context": issue.get("context", ""),
-<<<<<<< Updated upstream
-                        "pa11y_report": report_path,
-                    })
-=======
                         "pa11y_report":  report_path})
                 for f in qa_findings:
                     rows.append({**base_row,
@@ -454,29 +554,61 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                         "pa11y_report":  report_path})
                 if not issues and qa_findings:
                     pass  # rows already appended above
->>>>>>> Stashed changes
 
             if rate_limit_delay > 0:
                 await asyncio.sleep(rate_limit_delay)
 
     await asyncio.gather(*[audit_one(u) for u in urls])
 
-    fieldnames = ["url", "performance", "accessibility_score", "best_practices",
-                  "seo", "issue_type", "issue_code", "issue_message",
-                  "issue_selector", "issue_context", "pa11y_report"]
-    with open(output_csv, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
+    # Close the shared browser
+    if browser_pool:
+        await browser_pool.close()
+
+    fieldnames = [
+        "url", "source", "issue_type", "issue_code", "issue_message",
+        "issue_selector", "issue_context",
+        "performance", "accessibility_score", "best_practices", "seo_score",
+        "response_time_ms", "word_count", "reading_grade", "pa11y_report",
+    ]
+
+    # Try the user-chosen path; fall back gracefully on permission errors
+    csv_candidates = [
+        output_csv,
+        str(Path.home() / "Documents" / Path(output_csv).name),
+        str(Path.home() / Path(output_csv).name),
+        str(Path("/tmp") / Path(output_csv).name),
+    ]
+    written_path = None
+    for candidate in csv_candidates:
+        try:
+            Path(candidate).parent.mkdir(parents=True, exist_ok=True)
+            with open(candidate, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(rows)
+            written_path = candidate
+            break
+        except (PermissionError, OSError) as e:
+            _log(f"Cannot write to {candidate}: {e} — trying next location...")
 
     _audit_state["results"] = rows
-    _log(f"Done! {len(rows)} rows written to {output_csv}")
+    _audit_state["output_csv"] = written_path or ""
+    if written_path:
+        if written_path != output_csv:
+            _log(f"Note: saved to {written_path} (could not write to {output_csv})")
+        _log(f"Done! {len(rows)} rows written to {written_path}")
+    else:
+        _log("ERROR: Could not write CSV to any location — check disk permissions")
 
 
 def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                       report_dir: str, output_csv: str,
                       dry_run: bool = False, rate_limit_delay: float = 0.0,
-                      use_lighthouse: bool = True, use_pa11y: bool = True):
+                      use_lighthouse: bool = True, use_pa11y: bool = True,
+                      use_broken_links: bool = False, check_external_links: bool = False,
+                      use_seo: bool = False, use_content_quality: bool = False,
+                      use_anomalies: bool = False, use_performance: bool = False,
+                      thin_threshold: int = 50, slow_threshold_ms: int = 3000):
     _audit_state["start_time"] = time.time()
     _audit_state["done"] = False
     _audit_state["error"] = None
@@ -485,12 +617,18 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
     _audit_state["total_urls"] = 0
     _audit_state["audited_urls"] = 0
     _audit_state["dry_run"] = dry_run
+    _audit_state["output_csv"] = ""  # filled in after write
 
     async def _run():
         try:
             limit_label = "unlimited" if max_pages <= 0 else str(max_pages)
             mode_label = " [DRY RUN — crawl only, no auditing]" if dry_run else ""
-            tools_label = " + ".join(t for t, on in [("Lighthouse", use_lighthouse), ("pa11y", use_pa11y)] if on) or "no tools"
+            tools_label = " + ".join(t for t, on in [
+                ("Lighthouse", use_lighthouse), ("pa11y", use_pa11y),
+                ("links", use_broken_links), ("SEO", use_seo),
+                ("content", use_content_quality), ("anomalies", use_anomalies),
+                ("perf", use_performance),
+            ] if on) or "no tools"
             _log(f"Starting{'  dry run' if dry_run else ' audit'} of {base_url} "
                  f"(max {limit_label} pages, concurrency {concurrency}, tools: {tools_label}){mode_label}")
             if rate_limit_delay > 0 and not dry_run:
@@ -511,7 +649,15 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                 await audit_all_async(urls, concurrency, report_dir, output_csv,
                                       rate_limit_delay=rate_limit_delay,
                                       use_lighthouse=use_lighthouse,
-                                      use_pa11y=use_pa11y)
+                                      use_pa11y=use_pa11y,
+                                      use_broken_links=use_broken_links,
+                                      check_external_links=check_external_links,
+                                      use_seo=use_seo,
+                                      use_content_quality=use_content_quality,
+                                      use_anomalies=use_anomalies,
+                                      use_performance=use_performance,
+                                      thin_threshold=thin_threshold,
+                                      slow_threshold_ms=slow_threshold_ms)
         except Exception as e:
             _audit_state["error"] = str(e)
             _log(f"ERROR: {e}")
@@ -535,6 +681,7 @@ def status():
         "total_urls": _audit_state["total_urls"],
         "audited_urls": _audit_state["audited_urls"],
         "elapsed_seconds": elapsed,
+        "output_csv": _audit_state.get("output_csv", ""),
     })
 
 
@@ -570,14 +717,25 @@ def start_audit():
         output_csv  = body.get("output_csv") or os.path.join(output_dir, "accessibility_audit.csv")
         dry_run          = bool(body.get("dry_run", False))
         rate_limit_delay = float(body.get("rate_limit_delay") or 0.0)
-        use_lighthouse   = bool(body.get("use_lighthouse", True))
-        use_pa11y        = bool(body.get("use_pa11y", True))
+        use_lighthouse        = bool(body.get("use_lighthouse", True))
+        use_pa11y             = bool(body.get("use_pa11y", True))
+        use_broken_links      = bool(body.get("use_broken_links", False))
+        check_external_links  = bool(body.get("check_external_links", False))
+        use_seo               = bool(body.get("use_seo", False))
+        use_content_quality   = bool(body.get("use_content_quality", False))
+        use_anomalies         = bool(body.get("use_anomalies", False))
+        use_performance       = bool(body.get("use_performance", False))
+        thin_threshold        = int(body.get("thin_threshold") or 50)
+        slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
 
         _audit_state["running"] = True
         t = threading.Thread(
             target=_run_audit_thread,
             args=(base_url, max_pages, concurrency, report_dir, output_csv,
-                  dry_run, rate_limit_delay, use_lighthouse, use_pa11y),
+                  dry_run, rate_limit_delay, use_lighthouse, use_pa11y,
+                  use_broken_links, check_external_links, use_seo,
+                  use_content_quality, use_anomalies, use_performance,
+                  thin_threshold, slow_threshold_ms),
             daemon=True,
         )
         t.start()

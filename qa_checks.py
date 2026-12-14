@@ -127,8 +127,8 @@ def check_broken_links(url: str, soup, base_url: str,
         seen.add(norm)
 
         is_internal = (
-            parsed.netloc.lower().lstrip("www.") ==
-            urlparse(base_url).netloc.lower().lstrip("www.")
+            parsed.netloc.lower().removeprefix("www.") ==
+            urlparse(base_url).netloc.lower().removeprefix("www.")
         )
         if not is_internal and not check_external:
             continue
