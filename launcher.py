@@ -326,7 +326,7 @@ def launch():
             mb.showerror("Setup Failed",
                          "Some dependencies could not be installed.\n\n"
                          "Please install Node.js from https://nodejs.org\n"
-                         "then run:  npm install -g pa11y lighthouse")
+                         "then run:  npm install -g axe-core lighthouse")
             sys.exit(1)
         _start_app()
 

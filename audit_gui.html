@@ -231,15 +231,36 @@
   }
   .table-header h2 { font-size: 1rem; font-weight: 600; }
 
-  .filters {
+  .filter-panel {
     display: flex;
-    gap: .5rem;
+    flex-direction: column;
+    gap: .55rem;
+    margin: .75rem 0 .25rem;
+  }
+  .filter-group {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
     flex-wrap: wrap;
+    border: none;
+    padding: 0;
+    margin: 0;
+  }
+  .filter-group legend, .filter-group .group-label {
+    float: left;
+    width: 4.5rem;
+    font-size: .7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--muted);
+    padding: 0;
   }
 
   .chip {
     padding: .3rem .7rem;
     border-radius: 100px;
+    font: inherit;
     font-size: .75rem;
     font-weight: 500;
     background: var(--surface2);
@@ -248,10 +269,34 @@
     cursor: pointer;
     transition: all .15s;
   }
-  .chip.active, .chip:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .chip.error-chip.active   { background: var(--danger); border-color: var(--danger); color: #fff; }
-  .chip.warning-chip.active { background: var(--warn);   border-color: var(--warn);   color: #111; }
-  .chip.notice-chip.active  { background: #9ba5c9;       border-color: #9ba5c9;       color: #fff; }
+  .chip .n { font-family: var(--mono); font-size: .7rem; opacity: .75; margin-left: .3rem; }
+  .chip:hover { border-color: var(--accent); color: var(--text); }
+  .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.error-chip[aria-pressed="true"]   { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .chip.warning-chip[aria-pressed="true"] { background: var(--warn);   border-color: var(--warn);   color: #111; }
+  .chip.notice-chip[aria-pressed="true"]  { background: #9ba5c9;       border-color: #9ba5c9;       color: #111; }
+  .chip.zero { border-style: dashed; background: transparent; }
+  .chip[hidden] { display: none; }
+
+  .filter-help { font-size: .75rem; color: var(--muted); }
+  .filter-help summary { cursor: pointer; width: fit-content; }
+  .filter-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .filter-help .help-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: .3rem 2rem;
+    margin-top: .6rem;
+    padding: .8rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    line-height: 1.5;
+  }
+  .filter-help h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text); margin: .2rem 0 .3rem; }
+  .filter-help dl { margin: 0; }
+  .filter-help dt { color: var(--text); font-weight: 500; margin-top: .35rem; }
+  .filter-help dd { margin: 0; }
 
   .search-wrap { position: relative; }
   .search-wrap input { padding-left: 2rem; width: 200px; }
@@ -567,7 +612,7 @@
           </label>
 
           <label class="check-item">
-            <input type="checkbox" id="use-pa11y" checked class="chk" />
+            <input type="checkbox" id="use-axe" checked class="chk" />
             <span class="check-body">
               <span class="check-name">Accessibility issues</span>
               <span class="check-desc">Detailed WCAG violations via axe-core</span>
@@ -650,7 +695,7 @@
           </button>
         </div>
         <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">
-          CSV and pa11y reports will be saved here.
+          CSV results will be saved here.
         </div>
       </div>
 
@@ -755,22 +800,57 @@
       </div>
       <div class="table-header">
         <h2>Results <span id="result-count" style="color:var(--muted);font-weight:400;font-size:.85rem"></span></h2>
-        <div class="filters">
-          <span class="chip active" data-filter="all" onclick="setFilter('all', this)">All</span>
-          <span class="chip error-chip" data-filter="error" onclick="setFilter('error', this)">Errors</span>
-          <span class="chip warning-chip" data-filter="warning" onclick="setFilter('warning', this)">Warnings</span>
-          <span class="chip notice-chip" data-filter="notice" onclick="setFilter('notice', this)">Notices</span>
-          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean</span>
-          <span class="chip" data-filter="broken_links" onclick="setFilter('broken_links', this)">Links</span>
-          <span class="chip" data-filter="seo_metadata" onclick="setFilter('seo_metadata', this)">SEO</span>
-          <span class="chip" data-filter="content_quality" onclick="setFilter('content_quality', this)">Content</span>
-          <span class="chip" data-filter="anomalies" onclick="setFilter('anomalies', this)">Anomalies</span>
-          <span class="chip" data-filter="performance" onclick="setFilter('performance', this)">Perf</span>
-        </div>
         <div class="search-wrap">
           <span class="ico">⌕</span>
           <input type="text" id="search-input" placeholder="Filter URLs or text…" oninput="onSearch()" aria-label="Filter results" />
         </div>
+      </div>
+      <div class="filter-panel">
+        <div class="filter-group" role="group" aria-labelledby="fg-check">
+          <span class="group-label" id="fg-check">Check</span>
+          <button type="button" class="chip" data-group="check" data-value="all" aria-pressed="true">All checks<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="axe" title="WCAG 2.1 A/AA and best-practice rules from axe-core">Accessibility<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="broken_links" title="Links and pages that return errors (404, 500…), or links that couldn't be verified">Broken links<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="seo_metadata" title="Titles, meta descriptions, H1s, canonical and Open Graph tags, duplicates">SEO<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="content_quality" title="Reading grade level, thin or empty pages">Readability<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="anomalies" title="Placeholder copy, images missing alt, links with no text, mixed content">Content flags<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="performance" title="Slow or unresponsive pages, redirects">Performance<span class="n"></span></button>
+        </div>
+        <div class="filter-group" role="group" aria-labelledby="fg-sev">
+          <span class="group-label" id="fg-sev">Severity</span>
+          <button type="button" class="chip" data-group="sev" data-value="all" aria-pressed="true">Any<span class="n"></span></button>
+          <button type="button" class="chip error-chip" data-group="sev" data-value="error" title="Broken or failing — fix before launch">Errors<span class="n"></span></button>
+          <button type="button" class="chip warning-chip" data-group="sev" data-value="warning" title="Likely problem — review and fix">Warnings<span class="n"></span></button>
+          <button type="button" class="chip notice-chip" data-group="sev" data-value="notice" title="Worth a look or needs a manual check">Notices<span class="n"></span></button>
+          <button type="button" class="chip" data-group="sev" data-value="none" title="Pages with no issues of their own (they may still have repeated issues)">Pages with no issues<span class="n"></span></button>
+        </div>
+        <details class="filter-help">
+          <summary>What do these mean?</summary>
+          <div class="help-grid">
+            <div>
+              <h3>Severity (applies to every check)</h3>
+              <dl>
+                <dt>Errors: fix before launch</dt>
+                <dd>Broken links and pages, missing title or H1, empty pages, placeholder copy, and critical or serious accessibility violations.</dd>
+                <dt>Warnings: likely problem, review and fix</dt>
+                <dd>Moderate accessibility violations, images missing alt, links with no text, thin content, title length, missing meta description.</dd>
+                <dt>Notices: worth a look</dt>
+                <dd>Minor accessibility issues, items axe-core couldn't decide on (check by hand), reading level, canonical and Open Graph tags, slow pages, links a site blocked us from checking.</dd>
+              </dl>
+            </div>
+            <div>
+              <h3>Checks</h3>
+              <dl>
+                <dt>Accessibility</dt><dd>axe-core scan against WCAG 2.1 A/AA and best practices.</dd>
+                <dt>Broken links</dt><dd>Links or pages returning errors such as 404 or 500.</dd>
+                <dt>SEO</dt><dd>Titles, descriptions, H1s, canonical and Open Graph tags, duplicates across pages.</dd>
+                <dt>Readability</dt><dd>Reading grade level, thin or empty pages.</dd>
+                <dt>Content flags</dt><dd>Placeholder copy, images missing alt, links with no text, insecure (HTTP) resources.</dd>
+                <dt>Performance</dt><dd>Slow or unresponsive pages and redirects.</dd>
+              </dl>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="view-hint" id="view-hint"></div>
 
@@ -820,7 +900,8 @@ let view       = 'page';
 let filtered   = [];
 let sortKey    = 'url';
 let sortAsc    = true;
-let filterType = 'all';
+let filterCheck = 'all';
+let filterSev   = 'all';
 let searchQ    = '';
 let page       = 1;
 const PAGE_SIZE = 50;
@@ -846,7 +927,7 @@ async function checkConn() {
 async function startAudit() {
   const url = document.getElementById('url-input').value.trim();
   if (!url) { showToast('Please enter a URL'); return; }
-  const anyCheck = ['use-lighthouse','use-pa11y','use-broken-links',
+  const anyCheck = ['use-lighthouse','use-axe','use-broken-links',
     'use-seo','use-content-quality','use-anomalies','use-performance']
     .some(id => document.getElementById(id).checked);
   if (!anyCheck) { showToast('Please select at least one check to run'); return; }
@@ -871,7 +952,7 @@ async function startAudit() {
     rate_limit_delay:     +document.getElementById('rate-limit').value,
     dry_run:              false,
     use_lighthouse:       document.getElementById('use-lighthouse').checked,
-    use_pa11y:            document.getElementById('use-pa11y').checked,
+    use_axe:              document.getElementById('use-axe').checked,
     use_broken_links:     document.getElementById('use-broken-links').checked,
     check_external_links: document.getElementById('check-external-links').checked,
     use_seo:              document.getElementById('use-seo').checked,
@@ -925,7 +1006,7 @@ async function startDryRun() {
     rate_limit_delay: +document.getElementById('rate-limit').value,
     dry_run:          true,
     use_lighthouse:   false,
-    use_pa11y:        false,
+    use_axe:          false,
   };
 
   const r = await fetch(`${API}/start`, {
@@ -1061,12 +1142,66 @@ function setScoreCard(valId, cardId, val, suffix) {
 }
 
 // ── Table / filtering / sorting ──────────────────────────────────────────────
-function setFilter(type, el) {
-  filterType = type;
-  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-  el.classList.add('active');
+document.addEventListener('click', e => {
+  const chip = e.target.closest('.chip[data-group]');
+  if (!chip) return;
+  if (chip.dataset.group === 'check') filterCheck = chip.dataset.value;
+  else filterSev = chip.dataset.value;
+  // "Pages with no issues" ignores the check filter, and vice versa
+  if (filterSev === 'none' && chip.dataset.group === 'check' && filterCheck !== 'all') filterSev = 'all';
+  if (filterSev === 'none' && chip.dataset.group === 'sev') filterCheck = 'all';
   page = 1;
   applyFilters();
+});
+
+function syncChips() {
+  document.querySelectorAll('.chip[data-group]').forEach(c => {
+    const cur = c.dataset.group === 'check' ? filterCheck : filterSev;
+    c.setAttribute('aria-pressed', c.dataset.value === cur ? 'true' : 'false');
+  });
+  // No-issue pages only exist per page, not as a repeated issue
+  const noneChip = document.querySelector('.chip[data-value="none"]');
+  noneChip.hidden = view === 'repeated';
+  if (view === 'repeated' && filterSev === 'none') filterSev = 'all';
+}
+
+// Counts on each chip reflect the other group's filter, the view, and search,
+// so they always answer "how many would I see if I clicked this?"
+function updateChipCounts(base) {
+  const issues = base.filter(r => r.issue_type && r.issue_type !== 'none');
+  document.querySelectorAll('.chip[data-group]').forEach(c => {
+    const v = c.dataset.value;
+    let n;
+    if (c.dataset.group === 'check') {
+      const pool = issues.filter(r => filterSev === 'all' || filterSev === 'none' || r.issue_type === filterSev);
+      n = v === 'all' ? pool.length : pool.filter(r => r.source === v).length;
+    } else if (v === 'none') {
+      n = view === 'repeated' ? 0 : noIssuePages(base).length;
+    } else {
+      const pool = issues.filter(r => filterCheck === 'all' || r.source === filterCheck);
+      n = v === 'all' ? pool.length : pool.filter(r => r.issue_type === v).length;
+    }
+    c.querySelector('.n').textContent = allResults.length ? n : '';
+    c.classList.toggle('zero', allResults.length > 0 && n === 0 && v !== 'all');
+  });
+}
+
+// Pages with no page-specific issues, as display rows
+function noIssuePages(base) {
+  const withIssues = new Set(base.filter(r => r.issue_type && r.issue_type !== 'none' && !r.group_id).map(r => r.url));
+  const repeatedBy = {};
+  allResults.forEach(r => { if (r.group_id) repeatedBy[r.url] = (repeatedBy[r.url] || new Set()).add(r.group_id); });
+  const seen = new Set();
+  return allResults.filter(r => {
+    if (seen.has(r.url) || withIssues.has(r.url)) return false;
+    seen.add(r.url);
+    return !searchQ || r.url.toLowerCase().includes(searchQ);
+  }).map(r => {
+    const n = repeatedBy[r.url] ? repeatedBy[r.url].size : 0;
+    return { ...r, source: '', issue_type: 'none', group_id: '', scope: '',
+             issue_message: n ? `No page-specific issues (${n} repeated issue${n === 1 ? '' : 's'} — see Repeated issues)`
+                              : 'No issues found' };
+  });
 }
 
 function onSearch() {
@@ -1093,33 +1228,40 @@ function setView(v) {
   applyFilters();
 }
 
-const SOURCE_FILTERS = new Set(['broken_links','seo_metadata','content_quality','anomalies','performance']);
-
-function matchesType(r) {
-  if (filterType === 'all') return true;
-  if (SOURCE_FILTERS.has(filterType)) return r.source === filterType;
-  return r.issue_type === filterType;
+function matchesFilters(r) {
+  if (filterCheck !== 'all' && r.source !== filterCheck) return false;
+  if (filterSev !== 'all' && r.issue_type !== filterSev) return false;
+  return true;
 }
 
 function applyFilters() {
+  syncChips();
+  const searchOk = r => !searchQ ||
+    r.url.toLowerCase().includes(searchQ) ||
+    (r.issue_message || '').toLowerCase().includes(searchQ);
+  const viewRows = allResults.filter(r => !(view === 'page' && r.group_id) && searchOk(r));
+  if (view === 'repeated') {
+    const g2 = allGroups.filter(g => !searchQ ||
+      g.issue_message.toLowerCase().includes(searchQ) ||
+      g.affected_urls.some(u => u.toLowerCase().includes(searchQ)));
+    updateChipCounts(g2.map(g => ({ ...g, url: g.example_url })));
+  } else {
+    updateChipCounts(viewRows);
+  }
   if (view === 'repeated') {
     filtered = allGroups.filter(g => {
       const searchOk = !searchQ ||
         g.issue_message.toLowerCase().includes(searchQ) ||
         (g.issue_selector || '').toLowerCase().includes(searchQ) ||
         g.affected_urls.some(u => u.toLowerCase().includes(searchQ));
-      return matchesType(g) && searchOk;
+      return matchesFilters(g) && searchOk;
     });
     const k = ['pages_affected','source','issue_type','issue_message','scope'].includes(sortKey) ? sortKey : null;
     if (k) filtered.sort(cmp(k));
   } else {
-    filtered = allResults.filter(r => {
-      if (view === 'page' && r.group_id) return false;
-      const searchOk = !searchQ ||
-        r.url.toLowerCase().includes(searchQ) ||
-        (r.issue_message || '').toLowerCase().includes(searchQ);
-      return matchesType(r) && searchOk;
-    });
+    filtered = filterSev === 'none'
+      ? noIssuePages(viewRows)
+      : viewRows.filter(r => r.issue_type !== 'none' && matchesFilters(r));
     filtered.sort(cmp(sortKey));
   }
 
@@ -1266,13 +1408,15 @@ function downloadCSV(kind) {
 function sourceBadge(source) {
   const s = (source || '').toLowerCase();
   const colors = {
-    'pa11y': '#1a3a5c', 'axe': '#1a3a5c', 'lighthouse': '#1a2e4a',
+    'axe': '#1a3a5c', 'lighthouse': '#1a2e4a',
     'broken_links': '#3d1a1a', 'seo_metadata': '#1a2e1a',
     'content_quality': '#2e1a3d', 'anomalies': '#3d2e1a',
     'performance': '#1a3d3d',
   };
   const bg = colors[s] || 'var(--surface2)';
-  const label = s || 'none';
+  const names = { axe: 'accessibility', broken_links: 'broken link', seo_metadata: 'SEO',
+                  content_quality: 'readability', anomalies: 'content flag', performance: 'performance' };
+  const label = names[s] || s || '—';
   return `<span class="badge" style="background:${bg};border:none;font-size:.68rem">${escHtml(label)}</span>`;
 }
 

@@ -7,7 +7,7 @@ Installation order:
   1. Xcode Command Line Tools  (required by Homebrew; needs user to click a dialog)
   2. Homebrew
   3. Node.js  (via Homebrew)
-  4. pa11y + Lighthouse  (via npm)
+  4. axe-core + Lighthouse  (via npm)
   5. Python packages  (flask, playwright, etc.)
   6. Playwright Chromium browser
 
@@ -88,8 +88,22 @@ def check_node() -> bool:
 def check_npm() -> bool:
     return _which("npm") is not None
 
-def check_pa11y() -> bool:
-    return _which("pa11y") is not None
+def _npm_global_root() -> Path | None:
+    npm = _which("npm")
+    if not npm:
+        return None
+    rc, out, _ = _run([npm, "root", "-g"], timeout=30)
+    return Path(out.strip()) if rc == 0 and out.strip() else None
+
+def check_axe_core() -> bool:
+    # axe-core is a library, not a command, so look for its script file
+    # rather than a binary on PATH.
+    roots = [Path("/opt/homebrew/lib/node_modules"), Path("/usr/local/lib/node_modules"),
+             Path.home() / ".npm-global/lib/node_modules"]
+    npm_root = _npm_global_root()
+    if npm_root:
+        roots.insert(0, npm_root)
+    return any((r / "axe-core" / "axe.min.js").exists() for r in roots)
 
 def check_lighthouse() -> bool:
     return _which("lighthouse") is not None
@@ -201,8 +215,11 @@ def install_npm_packages() -> bool:
             "Please quit and relaunch the app to try again."
         ))
         return False
-    for pkg, progress, label in [("pa11y", 46, "pa11y"), ("axe-core", 52, "axe-core"), ("lighthouse", 58, "Lighthouse")]:
-        if _which(pkg):
+    for pkg, progress, label, present in [
+        ("axe-core",   46, "axe-core",   check_axe_core),
+        ("lighthouse", 54, "Lighthouse", check_lighthouse),
+    ]:
+        if present():
             _report(f"{label} already installed, skipping.", progress)
             continue
         _report(f"Installing {label}…", progress)
@@ -267,11 +284,11 @@ def run_setup() -> bool:
     else:
         _report("Node.js ✓", 40)
 
-    if not check_pa11y() or not check_lighthouse():
+    if not check_axe_core() or not check_lighthouse():
         if not install_npm_packages():
             return False
     else:
-        _report("pa11y ✓  Lighthouse ✓", 63)
+        _report("axe-core ✓  Lighthouse ✓", 63)
 
     if not check_python_packages():
         if not install_python_packages():
@@ -295,7 +312,7 @@ def needs_setup() -> bool:
         check_homebrew(),
         check_node(),
         check_npm(),
-        check_pa11y(),
+        check_axe_core(),
         check_lighthouse(),
         check_python_packages(),
         check_playwright(),

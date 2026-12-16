@@ -30,6 +30,7 @@ node_modules/
 npm-debug.log*
 
 # ── Audit output (generated per run, may contain client data) ────────
+# Per-page HTML reports written by older versions
 pa11y_reports/
 accessibility_audit*.csv
 *.audit.csv

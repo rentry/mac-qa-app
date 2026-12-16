@@ -43,7 +43,7 @@ def signature(row: dict) -> str | None:
     if code in NEVER_GROUP_CODES:
         return None
 
-    if source in ("pa11y", "axe"):
+    if source == "axe":
         # Same rule on the same element markup = same issue. axe's CSS
         # selectors aren't stable across pages (they shift when a page has
         # extra elements), so the element HTML is the better key.

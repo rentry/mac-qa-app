@@ -1,7 +1,7 @@
 # Accessibility Auditor — macOS App
 
 A self-contained macOS desktop app that runs website accessibility audits
-using pa11y and Lighthouse, with a browser-based GUI.
+using axe-core and Lighthouse, with a browser-based GUI.
 
 ---
 
@@ -26,8 +26,8 @@ AccessibilityAuditor/
 ## Version control
 
 `.gitignore` excludes PyInstaller output (`build/`, `dist/`), Python caches,
-virtualenvs, macOS metadata, and audit output (CSV files and `pa11y_reports/`,
-which can contain client data). If those were committed before, untrack them
+virtualenvs, macOS metadata, and audit output (CSV files, which can contain
+client data). If those were committed before, untrack them
 once with:
 
 ```bash
@@ -65,7 +65,7 @@ The build takes 1–3 minutes. You only need to rebuild when the code changes.
 **First launch only:** A setup window will appear and automatically install:
 - Homebrew (if not already installed)
 - Node.js
-- pa11y
+- axe-core
 - Lighthouse
 - Python dependencies
 - Playwright's Chromium browser
@@ -80,7 +80,7 @@ opens instantly every time.
 
 > **Note:** On first launch, macOS may show a "Privacy & Security" notification
 > saying the app "was prevented from modifying apps." This is normal — it occurs
-> because the setup process installs required tools (Homebrew, Node.js, pa11y,
+> because the setup process installs required tools (Homebrew, Node.js, axe-core,
 > Lighthouse). It does not indicate a problem and will not appear again after
 > the first run.
 
@@ -95,7 +95,6 @@ Results are saved to the output folder chosen in the app (Desktop by default):
 | `accessibility_audit.csv` | **Start here.** Issues specific to each page. Issues repeated across many pages are removed. |
 | `accessibility_audit_repeated.csv` | One row per repeated issue, with its scope and every affected URL. |
 | `accessibility_audit_all.csv` | Every finding on every page, with `scope`, `group_id`, and `pages_affected` columns for filtering. |
-| `pa11y_reports/` | Per-page axe-core HTML reports. |
 
 ### How repeated issues are grouped
 
@@ -130,7 +129,7 @@ If you want to run the app directly without building a `.app`:
 # Install dependencies
 pip3 install flask flask-cors requests beautifulsoup4 playwright
 playwright install chromium
-npm install -g pa11y lighthouse
+npm install -g axe-core lighthouse
 
 # Start the server
 python3 audit_server.py
@@ -153,10 +152,10 @@ Homebrew installation requires an internet connection and may ask for your
 Mac password in the terminal. If it fails, install Node.js manually from
 https://nodejs.org, then relaunch the app.
 
-**pa11y or Lighthouse not found after setup**
+**axe-core or Lighthouse not found after setup**
 Open Terminal and run:
 ```bash
-npm install -g pa11y lighthouse
+npm install -g axe-core lighthouse
 ```
 Then relaunch the app.
 

@@ -1,8 +1,7 @@
 """
 audit_server.py — Flask backend for the Accessibility Audit GUI
 
-Place this file in the same directory as your pa11y-scrape script (or point
-SCRIPT_PATH below to the right location).  Then run:
+Run:
 
     python audit_server.py
 
@@ -12,8 +11,8 @@ will connect to it automatically.
 Requirements:
     pip install flask flask-cors
 
-Your existing requirements (playwright, requests, beautifulsoup4, pa11y,
-lighthouse) must also be installed.
+Also needs playwright, requests and beautifulsoup4 (pip), plus axe-core
+and lighthouse (npm, global).
 """
 
 import asyncio
@@ -100,7 +99,7 @@ def run_folder_picker_if_requested():
 # ── Tool path resolution ───────────────────────────────────────────────────────
 # When running as a frozen .app, macOS launches with a minimal PATH that
 # excludes Homebrew. We build an enriched PATH and resolve tool locations
-# once at startup so subprocesses can always find pa11y and lighthouse.
+# once at startup so subprocesses can always find lighthouse.
 
 _EXTRA_PATHS = [
     "/opt/homebrew/bin",
@@ -132,7 +131,6 @@ def _find_tool(name: str) -> str:
 
 # Resolved once at import time
 _LIGHTHOUSE = _find_tool("lighthouse")
-_PA11Y      = _find_tool("pa11y")
 
 # ── Global state for the running audit ────────────────────────────────────────
 _audit_state = {
@@ -156,7 +154,7 @@ def _log(msg: str):
     _audit_state["log"].append(line)
 
 
-# ── Inline copy of the core audit logic (adapted from pa11y-scrape-v1.py) ─────
+# ── Crawling and Lighthouse ───────────────────────────────────────────────────
 # This keeps the server self-contained; you can also import from the original
 # file if you prefer.
 
@@ -404,44 +402,19 @@ async def run_lighthouse(url: str):
         return {}
 
 
-async def run_pa11y(url: str, report_dir: str):
-    stdout, _, rc = await run_cmd([_PA11Y, url, "--reporter", "json"], timeout=180)
-    issues = []
-    if stdout:
-        try:
-            issues = json.loads(stdout)
-        except Exception:
-            pass
-
-    report_path = ""
-    Path(report_dir).mkdir(parents=True, exist_ok=True)
-    parsed = urlparse(url)
-    safe = (parsed.netloc + "_" + (parsed.path.strip("/").replace("/", "_") or "root")).replace(":", "_")
-    report_path = os.path.join(report_dir, safe + ".html")
-
-    stdout_html, _, _ = await run_cmd([_PA11Y, url, "--reporter", "html"], timeout=180)
-    if stdout_html:
-        try:
-            with open(report_path, "w", encoding="utf-8") as f:
-                f.write(stdout_html)
-        except Exception as e:
-            _log(f"Failed to write HTML report: {e}")
-
-    return issues, report_path
-
-
 FIELDNAMES = [
     "url", "scope", "pages_affected", "group_id",
     "source", "issue_type", "issue_code", "issue_message",
     "issue_selector", "issue_context",
     "performance", "accessibility_score", "best_practices", "seo_score",
-    "response_time_ms", "word_count", "reading_grade", "pa11y_report",
+    "response_time_ms", "word_count", "reading_grade", "axe_core_version",
 ]
 
 GROUP_FIELDNAMES = [
     "group_id", "scope", "scope_label", "pages_affected", "pct_of_pages",
     "source", "issue_type", "issue_code", "issue_message",
     "issue_selector", "issue_context", "example_url", "affected_urls",
+    "axe_core_version",
 ]
 
 
@@ -468,9 +441,9 @@ def _write_csv(path: str, fieldnames: list[str], rows: list[dict]) -> str | None
     return None
 
 
-async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
+async def audit_all_async(urls: list[str], concurrency: int,
                           output_csv: str, rate_limit_delay: float = 0.0,
-                          use_lighthouse: bool = True, use_pa11y: bool = True,
+                          use_lighthouse: bool = True, use_axe: bool = True,
                           use_broken_links: bool = False, check_external_links: bool = False,
                           use_seo: bool = False, use_content_quality: bool = False,
                           use_anomalies: bool = False, use_performance: bool = False,
@@ -496,14 +469,26 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
     need_content = QA_AVAILABLE and any([
         use_broken_links, use_seo, use_content_quality, use_anomalies
     ])
-    use_page_auditor = PAGE_AUDITOR_AVAILABLE and (use_pa11y or need_content or use_performance)
+    use_page_auditor = PAGE_AUDITOR_AVAILABLE and (use_axe or need_content or use_performance)
     browser_pool = _pa_mod.BrowserPool() if use_page_auditor else None
+
+    # Recorded on every CSV row so results can be traced to the rule set used.
+    axe_ver = ""
+    if use_axe:
+        if PAGE_AUDITOR_AVAILABLE and _pa_mod._get_axe_script():
+            axe_ver = _pa_mod.axe_version() or "unknown"
+            _log(f"Accessibility engine: axe-core {axe_ver}")
+        else:
+            # Without this, a missing axe-core looked like a perfectly
+            # accessible site: zero issues, no error.
+            _log("WARNING: axe-core not found — accessibility checks will be "
+                 "skipped. Install with:  npm install -g axe-core")
 
     async def audit_one(url: str):
         async with semaphore:
             tools = []
             if use_lighthouse:      tools.append("Lighthouse")
-            if use_pa11y:           tools.append("axe/pa11y")
+            if use_axe:             tools.append("axe-core")
             if use_broken_links:    tools.append("links")
             if use_seo:             tools.append("SEO")
             if use_content_quality: tools.append("content")
@@ -511,7 +496,7 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
             if use_performance:     tools.append("perf")
             _log(f"Auditing: {url} ({', '.join(tools) or 'dry'})")
 
-            issues, report_path = [], ""
+            issues = []
             soup, html, status_code, resp_time_ms = None, None, None, None
             title, final_url, redirected = "", url, False
 
@@ -519,14 +504,12 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                 browser = await browser_pool.get_browser()
                 page_result = await _pa_mod.audit_page(
                     url=url,
-                    report_dir=report_dir,
                     browser=browser,
-                    run_axe=use_pa11y,
+                    run_axe=use_axe,
                     need_content=(need_content or use_performance),
                 )
-                if use_pa11y:
-                    issues      = page_result["issues"]
-                    report_path = page_result["report_path"]
+                if use_axe:
+                    issues = page_result["issues"]
                 soup          = page_result["soup"]
                 html          = page_result["html"]
                 status_code   = page_result["status_code"]
@@ -546,7 +529,7 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                 error_pages[url] = reason
                 _log(f"  ↳ {url} is an error page ({reason}) — skipping checks")
                 pages[url] = {"base_row": _base_row(url, {}, resp_time_ms),
-                              "issues": [], "findings": [], "report": ""}
+                              "issues": [], "findings": []}
                 _audit_state["audited_urls"] += 1
                 if rate_limit_delay > 0:
                     await asyncio.sleep(rate_limit_delay)
@@ -582,8 +565,7 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                             "Update links/sitemap to point at the final URL"))
 
             pages[url] = {"base_row": _base_row(url, scores, resp_time_ms, qa_findings),
-                          "issues": issues, "findings": qa_findings,
-                          "report": report_path}
+                          "issues": issues, "findings": qa_findings}
             _audit_state["audited_urls"] += 1
 
             if rate_limit_delay > 0:
@@ -637,18 +619,16 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
         if not p["issues"] and not p["findings"]:
             rows.append({**base_row, "source": "", "issue_type": "none",
                          "issue_code": "", "issue_message": "",
-                         "issue_selector": "", "issue_context": "",
-                         "pa11y_report": p["report"]})
+                         "issue_selector": "", "issue_context": ""})
             continue
         for issue in p["issues"]:
             rows.append({**base_row,
-                "source":         "pa11y",
+                "source":         "axe",
                 "issue_type":     issue.get("type", ""),
                 "issue_code":     issue.get("code", ""),
                 "issue_message":  issue.get("message", ""),
                 "issue_selector": issue.get("selector", ""),
                 "issue_context":  issue.get("context", ""),
-                "pa11y_report":   p["report"],
                 "_html":          issue.get("html", "")})
         for f in p["findings"]:
             rows.append({**base_row,
@@ -658,12 +638,15 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                 "issue_message":  f["message"],
                 "issue_selector": "",
                 "issue_context":  f.get("detail", ""),
-                "pa11y_report":   p["report"],
                 "_force_group":   f.get("force_group", False)})
 
     # ── Group repeated issues ────────────────────────────────────────────────
     total_pages = len([u for u in pages if u not in error_pages])
     rows, groups = _grouping.group_rows(rows, total_pages, group_min_pages)
+    for r in rows:
+        r["axe_core_version"] = axe_ver
+    for g in groups:
+        g["axe_core_version"] = axe_ver
     n_grouped_rows = sum(1 for r in rows if r.get("group_id"))
     _log(f"Grouped {n_grouped_rows} rows into {len(groups)} repeated issue(s) "
          f"(threshold: {group_min_pages}+ pages)")
@@ -684,7 +667,7 @@ async def audit_all_async(urls: list[str], concurrency: int, report_dir: str,
                               "issue_code": "", "issue_message":
                               "No page-specific issues (see repeated issues)",
                               "issue_selector": "", "issue_context": "",
-                              "pa11y_report": pages[url]["report"]})
+                              "axe_core_version": axe_ver})
     page_rows.sort(key=lambda r: r["url"])
 
     group_rows_out = [{**g, "affected_urls": "\n".join(g["affected_urls"])} for g in groups]
@@ -780,9 +763,9 @@ async def _verify_external_failures(pages: dict, browser_pool):
 
 
 def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
-                      report_dir: str, output_csv: str,
+                      output_csv: str,
                       dry_run: bool = False, rate_limit_delay: float = 0.0,
-                      use_lighthouse: bool = True, use_pa11y: bool = True,
+                      use_lighthouse: bool = True, use_axe: bool = True,
                       use_broken_links: bool = False, check_external_links: bool = False,
                       use_seo: bool = False, use_content_quality: bool = False,
                       use_anomalies: bool = False, use_performance: bool = False,
@@ -806,7 +789,7 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
             limit_label = "unlimited" if max_pages <= 0 else str(max_pages)
             mode_label = " [DRY RUN — crawl only, no auditing]" if dry_run else ""
             tools_label = " + ".join(t for t, on in [
-                ("Lighthouse", use_lighthouse), ("pa11y", use_pa11y),
+                ("Lighthouse", use_lighthouse), ("axe-core", use_axe),
                 ("links", use_broken_links), ("SEO", use_seo),
                 ("content", use_content_quality), ("anomalies", use_anomalies),
                 ("perf", use_performance),
@@ -828,10 +811,10 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                 _audit_state["results"] = [{"url": u} for u in urls]
             else:
                 _log(f"Starting audits…")
-                await audit_all_async(urls, concurrency, report_dir, output_csv,
+                await audit_all_async(urls, concurrency, output_csv,
                                       rate_limit_delay=rate_limit_delay,
                                       use_lighthouse=use_lighthouse,
-                                      use_pa11y=use_pa11y,
+                                      use_axe=use_axe,
                                       use_broken_links=use_broken_links,
                                       check_external_links=check_external_links,
                                       use_seo=use_seo,
@@ -901,12 +884,11 @@ def start_audit():
         # output_dir is the user-chosen folder; derive paths from it
         output_dir  = body.get("output_dir") or str(Path.home() / "Desktop")
         output_dir  = output_dir.rstrip("/")
-        report_dir  = body.get("report_dir") or os.path.join(output_dir, "pa11y_reports")
         output_csv  = body.get("output_csv") or os.path.join(output_dir, "accessibility_audit.csv")
         dry_run          = bool(body.get("dry_run", False))
         rate_limit_delay = float(body.get("rate_limit_delay") or 0.0)
         use_lighthouse        = bool(body.get("use_lighthouse", True))
-        use_pa11y             = bool(body.get("use_pa11y", True))
+        use_axe               = bool(body.get("use_axe", True))
         use_broken_links      = bool(body.get("use_broken_links", False))
         check_external_links  = bool(body.get("check_external_links", False))
         use_seo               = bool(body.get("use_seo", False))
@@ -920,8 +902,8 @@ def start_audit():
         _audit_state["running"] = True
         t = threading.Thread(
             target=_run_audit_thread,
-            args=(base_url, max_pages, concurrency, report_dir, output_csv,
-                  dry_run, rate_limit_delay, use_lighthouse, use_pa11y,
+            args=(base_url, max_pages, concurrency, output_csv,
+                  dry_run, rate_limit_delay, use_lighthouse, use_axe,
                   use_broken_links, check_external_links, use_seo,
                   use_content_quality, use_anomalies, use_performance,
                   thin_threshold, slow_threshold_ms, group_min_pages),

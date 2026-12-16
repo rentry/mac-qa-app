@@ -3,18 +3,19 @@ page_auditor.py
 
 Single-page auditor using a shared Playwright browser instance.
 One Chrome tab per URL, reused for:
-  - axe-core accessibility scan (replaces pa11y)
+  - axe-core accessibility scan
   - Page content extraction for QA checks (replaces requests fetch)
   - Response time measurement
   - HTTP status detection
 
-axe-core results are normalised to match the old pa11y issue format
+axe-core results are normalised to a flat issue format
 so the rest of audit_server.py needs minimal changes.
 """
 
 import asyncio
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -66,18 +67,18 @@ def _get_axe_script() -> str | None:
     return None
 
 
-# ── axe result → pa11y-style issue dicts ──────────────────────────────────────
+# ── axe result → flat issue dicts ─────────────────────────────────────────────
 
 def _axe_to_issues(axe_results: dict) -> list[dict]:
     """
-    Convert axe-core results to the pa11y issue format:
+    Convert axe-core results to flat issue dicts:
     { type, code, message, selector, context }
     """
     issues = []
     if not axe_results or "violations" not in axe_results:
         return issues
 
-    # Map axe impact to pa11y type
+    # Map axe impact to error / warning / notice
     impact_map = {
         "critical": "error",
         "serious":  "error",
@@ -128,88 +129,17 @@ def _axe_to_issues(axe_results: dict) -> list[dict]:
     return issues
 
 
-# ── HTML report writer (replaces pa11y --reporter html) ───────────────────────
-
-def _write_html_report(url: str, issues: list[dict],
-                        axe_results: dict, report_path: str):
-    """Write a simple HTML report for the page."""
-    errors   = [i for i in issues if i["type"] == "error"]
-    warnings = [i for i in issues if i["type"] == "warning"]
-    notices  = [i for i in issues if i["type"] == "notice"]
-
-    def rows(items, cls):
-        if not items:
-            return f'<p class="none">No {cls}s found.</p>'
-        out = []
-        for i in items:
-            out.append(f"""
-            <div class="issue {cls}">
-              <div class="code">{i['code']}</div>
-              <div class="msg">{i['message']}</div>
-              {'<div class="sel">Selector: ' + i['selector'] + '</div>' if i['selector'] else ''}
-              {'<div class="ctx">' + i['context'][:300] + '</div>' if i['context'] else ''}
-            </div>""")
-        return "".join(out)
-
-    axe_ver = (axe_results or {}).get("testEngine", {}).get("version", "")
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8">
-<title>Accessibility Report — {url}</title>
-<style>
-  body {{ font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto;
-         padding: 0 1rem; color: #1a1a2e; background: #f8f9ff; }}
-  h1   {{ font-size: 1.2rem; margin-bottom: .25rem; }}
-  .meta {{ color: #666; font-size: .85rem; margin-bottom: 1.5rem; }}
-  .summary {{ display: flex; gap: 1rem; margin-bottom: 1.5rem; }}
-  .stat {{ padding: .5rem 1rem; border-radius: 8px; font-weight: 600; }}
-  .stat.error   {{ background: #fee; color: #c00; }}
-  .stat.warning {{ background: #fff3cd; color: #856404; }}
-  .stat.notice  {{ background: #e8f4f8; color: #0c6c9a; }}
-  h2   {{ margin: 1.5rem 0 .5rem; font-size: 1rem; border-bottom: 1px solid #ddd; padding-bottom: .3rem; }}
-  .issue {{ background: #fff; border: 1px solid #e0e0e0; border-radius: 6px;
-            padding: .75rem 1rem; margin-bottom: .5rem; }}
-  .issue.error   {{ border-left: 4px solid #c00; }}
-  .issue.warning {{ border-left: 4px solid #f0a500; }}
-  .issue.notice  {{ border-left: 4px solid #0c6c9a; }}
-  .code {{ font-family: monospace; font-size: .78rem; color: #666; margin-bottom: .25rem; }}
-  .msg  {{ font-size: .88rem; margin-bottom: .25rem; }}
-  .sel  {{ font-family: monospace; font-size: .75rem; color: #555; }}
-  .ctx  {{ font-family: monospace; font-size: .72rem; color: #888;
-           background: #f5f5f5; padding: .3rem; border-radius: 4px; margin-top: .25rem;
-           white-space: pre-wrap; overflow-wrap: break-word; }}
-  .none {{ color: #888; font-size: .88rem; }}
-</style>
-</head>
-<body>
-<h1>Accessibility Report</h1>
-<div class="meta">
-  URL: <a href="{url}">{url}</a><br>
-  Audited with axe-core {axe_ver} via Playwright
-</div>
-<div class="summary">
-  <span class="stat error">{len(errors)} error{'s' if len(errors)!=1 else ''}</span>
-  <span class="stat warning">{len(warnings)} warning{'s' if len(warnings)!=1 else ''}</span>
-  <span class="stat notice">{len(notices)} notice{'s' if len(notices)!=1 else ''}</span>
-</div>
-<h2>Errors</h2>{rows(errors, 'error')}
-<h2>Warnings</h2>{rows(warnings, 'warning')}
-<h2>Notices</h2>{rows(notices, 'notice')}
-</body></html>"""
-
-    try:
-        Path(report_path).parent.mkdir(parents=True, exist_ok=True)
-        with open(report_path, "w", encoding="utf-8") as f:
-            f.write(html)
-    except Exception:
-        pass
+def axe_version() -> str:
+    """axe-core version from the loaded script's header, e.g. '4.10.2'."""
+    script = _get_axe_script() or ""
+    m = re.search(r"axe v?(\d+\.\d+\.\d+)", script[:500])
+    return m.group(1) if m else ""
 
 
 # ── Main audit function ────────────────────────────────────────────────────────
 
 async def audit_page(
     url: str,
-    report_dir: str,
     browser,                    # Playwright Browser instance (shared)
     run_axe: bool = True,
     need_content: bool = False, # True if QA checks need HTML/soup
@@ -219,8 +149,7 @@ async def audit_page(
 
     Returns:
     {
-        "issues":        list of pa11y-format issue dicts,
-        "report_path":   str path to HTML report,
+        "issues":        list of issue dicts (see _axe_to_issues),
         "status_code":   int or None,
         "resp_time_ms":  int or None,
         "soup":          BeautifulSoup or None,
@@ -229,7 +158,6 @@ async def audit_page(
     """
     result = {
         "issues": [],
-        "report_path": "",
         "status_code": None,
         "resp_time_ms": None,
         "soup": None,
@@ -312,16 +240,6 @@ async def audit_page(
                     pass
             except Exception:
                 pass
-
-        # ── Write HTML report ─────────────────────────────────────────────────
-        if run_axe:
-            from urllib.parse import urlparse
-            parsed = urlparse(url)
-            safe = (parsed.netloc + "_" + (parsed.path.strip("/").replace("/", "_") or "root")).replace(":", "_")
-            report_path = os.path.join(report_dir, safe + ".html")
-            Path(report_dir).mkdir(parents=True, exist_ok=True)
-            _write_html_report(url, result["issues"], axe_results or {}, report_path)
-            result["report_path"] = report_path
 
         await context.close()
 
