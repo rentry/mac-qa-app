@@ -24,12 +24,23 @@ from pathlib import Path
 
 _progress_cb = None
 
+# The step and message of the last failure, so the launcher can show the
+# real reason instead of a generic "some dependencies failed" dialog.
+last_error = {"step": "", "message": ""}
+
+# Where npm packages go when the global prefix isn't writable (common when
+# Node came from the nodejs.org installer, which makes /usr/local root-owned).
+USER_NPM_PREFIX = Path.home() / ".npm-global"
+
 def set_progress_callback(fn):
     global _progress_cb
     _progress_cb = fn
 
 def _report(msg: str, progress: int, done: bool = False, error: str = None):
     print(f"[setup] {msg}")
+    if error:
+        last_error["step"] = msg
+        last_error["message"] = error
     if _progress_cb:
         _progress_cb(msg, progress, done, error)
 
@@ -41,6 +52,7 @@ def _run(cmd: list, env: dict = None, timeout: int = 300) -> tuple:
     merged_env["PATH"] = (
         "/opt/homebrew/bin:/opt/homebrew/sbin:"
         "/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:"
+        f"{USER_NPM_PREFIX / 'bin'}:"
         + merged_env.get("PATH", "")
     )
     if env:
@@ -63,7 +75,8 @@ def _run(cmd: list, env: dict = None, timeout: int = 300) -> tuple:
 
 
 def _which(binary: str) -> str | None:
-    for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]:
+    for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+                   str(USER_NPM_PREFIX / "bin")]:
         candidate = os.path.join(prefix, binary)
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
@@ -224,8 +237,14 @@ def install_npm_packages() -> bool:
             continue
         _report(f"Installing {label}…", progress)
         rc, out, err = _run([npm, "install", "-g", pkg], timeout=600)
+        if rc != 0 and ("EACCES" in err or "permission" in err.lower()):
+            # Global folder isn't writable without sudo — install into the
+            # user's own npm prefix instead (the app looks there too).
+            _report(f"Installing {label} to {USER_NPM_PREFIX}…", progress)
+            rc, out, err = _run([npm, "install", "-g", "--prefix",
+                                 str(USER_NPM_PREFIX), pkg], timeout=600)
         if rc != 0:
-            _report(f"{label} install failed.", progress, error=err[:300])
+            _report(f"{label} install failed.", progress, error=err[-600:])
             return False
         _report(f"{label} installed ✓", progress + 5)
     return True

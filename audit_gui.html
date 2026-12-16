@@ -379,6 +379,13 @@
   .message-cell a { word-break: break-all; }
 
   /* ── View tabs ── */
+  .auth-box summary { cursor: pointer; font-size: .8rem; color: var(--text); width: fit-content; }
+  .auth-box summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .auth-box[open] summary { margin-bottom: .5rem; }
+  .auth-note { font-size: .72rem; color: var(--muted); line-height: 1.5; margin-bottom: .6rem; }
+  .auth-remember { display: flex; align-items: center; gap: .4rem; font-size: .75rem;
+                   color: var(--muted); margin-top: .6rem; text-transform: none; letter-spacing: 0; }
+
   .view-tabs {
     display: flex;
     gap: .25rem;
@@ -676,6 +683,22 @@
         </div>
       </div>
 
+      <details class="field auth-box" id="auth-box">
+        <summary>Firewall access (optional)</summary>
+        <p class="auth-note">
+          For sites behind Cloudflare or another firewall that blocks audits.
+          The site's admin adds a rule allowing requests with this header;
+          the app sends it only to the audited site.
+        </p>
+        <label for="auth-name">Header name</label>
+        <input type="text" id="auth-name" value="X-Audit-Token" autocomplete="off" spellcheck="false" />
+        <label for="auth-value" style="margin-top:.6rem">Secret value</label>
+        <input type="password" id="auth-value" autocomplete="off" spellcheck="false" />
+        <label class="auth-remember">
+          <input type="checkbox" id="auth-remember" /> Remember on this Mac
+        </label>
+      </details>
+
       <div class="field">
         <label for="group-min">Group issues repeated on at least (pages)</label>
         <input type="number" id="group-min" value="3" min="2" max="1000" />
@@ -962,6 +985,7 @@ async function startAudit() {
     thin_threshold:       +document.getElementById('thin-threshold').value || 50,
     slow_threshold_ms:    +document.getElementById('slow-threshold').value || 3000,
     group_min_pages:      Math.max(2, +document.getElementById('group-min').value || 3),
+    ...authFields(),
   };
 
   const r = await fetch(`${API}/start`, {
@@ -1005,6 +1029,7 @@ async function startDryRun() {
     output_dir:       document.getElementById('output-dir').value.trim(),
     rate_limit_delay: +document.getElementById('rate-limit').value,
     dry_run:          true,
+    ...authFields(),
     use_lighthouse:   false,
     use_axe:          false,
   };
@@ -1437,6 +1462,32 @@ function scoreClass(v) {
   if (isNaN(n) || v === '') return 'sc-na';
   return n >= 90 ? 'sc-good' : n >= 50 ? 'sc-mid' : 'sc-bad';
 }
+
+// ── Firewall access header ───────────────────────────────────────────────────
+const AUTH_KEY = 'auditor.authHeader';
+
+function authFields() {
+  const name  = document.getElementById('auth-name').value.trim();
+  const value = document.getElementById('auth-value').value.trim();
+  const remember = document.getElementById('auth-remember').checked;
+  try {
+    if (remember && name && value) localStorage.setItem(AUTH_KEY, JSON.stringify({ name, value }));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch (e) { /* storage unavailable — fine, nothing is remembered */ }
+  return value ? { auth_header_name: name, auth_header_value: value } : {};
+}
+
+(function restoreAuth() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
+    if (saved && saved.value) {
+      document.getElementById('auth-name').value = saved.name || 'X-Audit-Token';
+      document.getElementById('auth-value').value = saved.value;
+      document.getElementById('auth-remember').checked = true;
+      document.getElementById('auth-box').open = true;
+    }
+  } catch (e) { /* ignore */ }
+})();
 
 function urlLink(u) {
   const safe = /^https?:\/\//i.test(u) ? u : '#';

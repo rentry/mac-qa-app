@@ -11,6 +11,8 @@ Each check returns a list of finding dicts with keys:
 
 import re
 import threading
+
+import audit_auth
 import time
 from urllib.parse import urljoin, urlparse
 
@@ -71,6 +73,7 @@ def _get_session():
                 "Chrome/122.0.0.0 Safari/537.36"
             )
         })
+        _session.auth = audit_auth.SiteHeaderAuth()
     return _session
 
 

@@ -130,7 +130,7 @@ def run_setup_window(on_complete):
             progress_var.set(progress)
             pct_var.set(f"{progress}%")
             if error:
-                error_var.set(f"⚠ {error[:120]}")
+                error_var.set(f"⚠ {error[-300:]}")
             if done:
                 root.after(800, lambda: _finish(True))
             elif error:
@@ -323,10 +323,20 @@ def launch():
     def _after_setup(success):
         if not success:
             import tkinter.messagebox as mb
+            step = setup_checker.last_error.get("step") or "Setup did not finish."
+            detail = (setup_checker.last_error.get("message") or "").strip()
+            if len(detail) > 500:
+                detail = "…" + detail[-500:]
+            if "axe-core" in step or "Lighthouse" in step or "npm" in step:
+                fix = "In Terminal, run:\n  npm install -g axe-core lighthouse"
+            elif "Node" in step or "Homebrew" in step:
+                fix = "Install Node.js from https://nodejs.org, then reopen the app."
+            elif "Chromium" in step or "Playwright" in step:
+                fix = "In Terminal, run:\n  python3 -m playwright install chromium"
+            else:
+                fix = "Reopen the app to try again."
             mb.showerror("Setup Failed",
-                         "Some dependencies could not be installed.\n\n"
-                         "Please install Node.js from https://nodejs.org\n"
-                         "then run:  npm install -g axe-core lighthouse")
+                         f"{step}\n\n{detail}\n\n{fix}".replace("\n\n\n\n", "\n\n"))
             sys.exit(1)
         _start_app()
 

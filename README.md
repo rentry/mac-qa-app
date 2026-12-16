@@ -23,6 +23,33 @@ AccessibilityAuditor/
 
 ---
 
+## Sites behind Cloudflare or another firewall
+
+Firewalls often block automated audits. You'll see a log warning that the
+homepage returned 403 with no links (title "Attention Required! | Cloudflare"
+or "Just a moment..."), and only the homepage gets audited.
+
+The fix is a firewall rule that lets the audit through by a secret header,
+which works from any network (unlike an IP allowlist):
+
+1. Pick a long random secret, e.g. `openssl rand -hex 24`.
+2. In the site's Cloudflare dashboard, add a WAF custom rule **at the top of
+   the list**:
+   - Expression: `any(http.request.headers["x-audit-token"][*] eq "YOUR-SECRET")`
+   - Action: **Skip** → all remaining custom rules, rate limiting rules,
+     managed rules, and Super Bot Fight Mode
+3. If the site uses the free plan's **Bot Fight Mode**, no rule can skip it.
+   Turn it off while auditing (or use Super Bot Fight Mode on a paid plan).
+4. In the app, open **Firewall access**, keep the header name
+   `X-Audit-Token`, and paste the secret.
+
+The header is sent only to the audited site, never to external links. The one
+exception is Lighthouse, which applies extra headers to every request a page
+makes (fonts, analytics, CDNs), so treat the secret as site-specific and
+change it if it may have leaked. Remove the rule when the audit work is done.
+
+---
+
 ## Version control
 
 `.gitignore` excludes PyInstaller output (`build/`, `dist/`), Python caches,

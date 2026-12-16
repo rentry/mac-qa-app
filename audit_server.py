@@ -39,6 +39,7 @@ except ImportError:
     QA_AVAILABLE = False
 
 import issue_grouping as _grouping
+import audit_auth
 
 try:
     import page_auditor as _pa_mod
@@ -108,6 +109,7 @@ _EXTRA_PATHS = [
     "/usr/local/sbin",
     "/usr/bin",
     "/bin",
+    os.path.expanduser("~/.npm-global/bin"),  # fallback npm prefix used by setup
 ]
 
 def _build_env() -> dict:
@@ -175,13 +177,33 @@ _session.headers.update({
     "Accept-Language": "en-US,en;q=0.9",
     "Accept-Encoding": "gzip, deflate, br",
 })
+_session.auth = audit_auth.SiteHeaderAuth()
+
+
+# The host the site actually lives on (e.g. "www.roguecc.edu"), set by
+# crawl_site after following the homepage's redirects. URLs on the same site
+# are normalised to this host so www/non-www variants count as one page.
+#
+# Previously every URL had "www." stripped. On sites where the bare domain
+# doesn't resolve or doesn't redirect, the crawler then requested a host that
+# didn't work — the homepage loaded no links and the sitemap couldn't be
+# fetched, so only one page was "found".
+_site_host: str = ""
+
+BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/122.0.0.0 Safari/537.36"
+)
 
 
 def canonicalize(url: str) -> str:
     if not url:
         return ""
     p = urlparse(url)
-    host = p.netloc.lower().removeprefix("www.")
+    host = p.netloc.lower()
+    if _site_host and host.removeprefix("www.") == _site_host.removeprefix("www."):
+        host = _site_host
     scheme = "https" if p.scheme in ("http", "https") else p.scheme
     # Strip trailing slash from path unless it's the root "/"
     path = p.path.rstrip("/") or "/"
@@ -223,6 +245,9 @@ def discover_sitemaps(base_url: str) -> list[str]:
     for root in roots:
         try:
             r = _session.get(urljoin(root, "robots.txt"), timeout=10)
+            if r.status_code in (401, 403, 429, 503):
+                _log(f"robots.txt on {root} returned HTTP {r.status_code} — "
+                     f"the site may be blocking automated requests")
             if r.status_code == 200:
                 for line in r.text.splitlines():
                     if line.lower().startswith("sitemap:"):
@@ -241,6 +266,9 @@ def discover_sitemaps(base_url: str) -> list[str]:
                 pass
 
     found = list(dict.fromkeys(found))
+    if not found:
+        _log("Could not reach robots.txt or a sitemap on "
+             + " or ".join(urlparse(r).netloc for r in roots))
     if found:
         _log(f"Discovered {len(found)} sitemap(s)")
     else:
@@ -249,12 +277,16 @@ def discover_sitemaps(base_url: str) -> list[str]:
 
 
 def parse_sitemap(url: str, base_url: str, collected: set, parsed: set) -> set:
-    url = canonicalize(url)
+    url = url.strip()
     if url in parsed:
         return collected
     parsed.add(url)
     try:
-        r = _session.get(url, timeout=10)
+        r = _session.get(url, timeout=15)
+        if r.status_code in (401, 403, 429, 503):
+            _log(f"Sitemap {url} returned HTTP {r.status_code} — the site may be "
+                 f"blocking automated requests")
+            return collected
         r.raise_for_status()
         if not looks_like_xml(r.text, r.headers.get("Content-Type")):
             return collected
@@ -280,39 +312,147 @@ def parse_sitemap(url: str, base_url: str, collected: set, parsed: set) -> set:
 _link_graph: dict[str, set[str]] = {}
 
 
+async def _fetch_text(page, url: str) -> tuple[int | None, str, str]:
+    """
+    Fetch a URL's raw text: plain HTTP first, then the real browser if that's
+    blocked. Firewalls often reject non-browser clients (by TLS fingerprint,
+    not just user agent), so robots.txt and sitemaps can be unreachable over
+    plain HTTP while the browser loads them fine.
+    Returns (status, text, content_type).
+    """
+    status, text, ctype = None, "", ""
+    try:
+        r = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: _session.get(url, timeout=15))
+        status, text, ctype = r.status_code, r.text, r.headers.get("Content-Type", "")
+        if status == 200:
+            return status, text, ctype
+    except Exception:
+        pass
+    try:
+        resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        if resp:
+            b_status = resp.status
+            if b_status == 200 or status is None:
+                return b_status, await resp.text(), resp.headers.get("content-type", "")
+            if status in (401, 403, 429, 503):
+                _log(f"{url}: blocked over plain HTTP ({status}) and in the browser ({b_status})")
+    except Exception:
+        pass
+    return status, text, ctype
+
+
+async def _discover_sitemaps_browser(page, site_root: str) -> list[str]:
+    found = []
+    st, txt, _ = await _fetch_text(page, urljoin(site_root, "robots.txt"))
+    if st == 200:
+        for line in txt.splitlines():
+            if line.lower().startswith("sitemap:"):
+                found.append(line.split(":", 1)[1].strip())
+    if not found:
+        for c in ["sitemap.xml", "sitemap_index.xml", "wp-sitemap.xml", "sitemap-index.xml"]:
+            test = urljoin(site_root, c)
+            st, txt, ct = await _fetch_text(page, test)
+            if st == 200 and looks_like_xml(txt, ct):
+                found.append(test)
+                break
+    found = list(dict.fromkeys(found))
+    _log(f"Discovered {len(found)} sitemap(s)" if found
+         else f"No sitemap found on {urlparse(site_root).netloc}")
+    return found
+
+
+async def _parse_sitemap_browser(page, url: str, site_root: str,
+                                 collected: set, parsed: set, depth: int = 0) -> set:
+    url = url.strip()
+    if url in parsed or depth > 5:
+        return collected
+    parsed.add(url)
+    st, txt, ct = await _fetch_text(page, url)
+    if st != 200 or not looks_like_xml(txt, ct):
+        _log(f"Could not read sitemap {url} (HTTP {st})")
+        return collected
+    try:
+        root = ET.fromstring(txt.encode("utf-8") if isinstance(txt, str) else txt)
+    except Exception as e:
+        _log(f"Error parsing sitemap {url}: {e}")
+        return collected
+    ns = {"ns": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    for sm in root.findall("ns:sitemap", ns):
+        loc = sm.find("ns:loc", ns)
+        if loc is not None and loc.text:
+            await _parse_sitemap_browser(page, loc.text, site_root, collected, parsed, depth + 1)
+    for u in root.findall("ns:url", ns):
+        loc = u.find("ns:loc", ns)
+        if loc is not None and loc.text:
+            cleaned = canonicalize(loc.text.strip())
+            if same_site(cleaned, cleaned, site_root) and not should_skip(cleaned):
+                collected.add(cleaned)
+    return collected
+
+
+async def _resolve_site_host(page, base_url: str) -> str:
+    """Load the homepage, follow redirects, and return the host it lands on."""
+    for candidate in dict.fromkeys([base_url, canonicalize(base_url)]):
+        try:
+            resp = await page.goto(candidate, wait_until="domcontentloaded", timeout=30000)
+            host = urlparse(page.url).netloc.lower()
+            if host:
+                status = resp.status if resp else "no response"
+                _log(f"Homepage: {candidate} → {page.url} (HTTP {status})")
+                return host
+        except Exception as e:
+            _log(f"Could not load {candidate}: {str(e).splitlines()[0][:160]}")
+    return urlparse(base_url).netloc.lower()
+
+
 async def crawl_site(base_url: str, max_pages: int) -> list[str]:
     """Crawl base_url and return discovered URLs.
     max_pages <= 0 means no limit.
     """
+    global _site_host
     _link_graph.clear()
+    _site_host = ""
     unlimited = max_pages <= 0
     visited: set[str] = set()
     parsed_sitemaps: set[str] = set()
-
-    sms = discover_sitemaps(base_url)
-    sitemap_urls: set[str] = set()
-    for sm in sms:
-        sitemap_urls = parse_sitemap(sm, base_url, sitemap_urls, parsed_sitemaps)
-
-    if sitemap_urls:
-        _log(f"Loaded {len(sitemap_urls)} URLs from sitemap(s)")
-    else:
-        _log("No sitemap URLs found — crawling from homepage only")
-
     limit_label = "unlimited" if unlimited else str(max_pages)
 
     if not PLAYWRIGHT_AVAILABLE:
+        _site_host = urlparse(base_url).netloc.lower()
+        sitemap_urls: set[str] = set()
+        for sm in discover_sitemaps(base_url):
+            sitemap_urls = parse_sitemap(sm, base_url, sitemap_urls, parsed_sitemaps)
         _log("WARNING: Playwright not available — skipping crawl, using sitemap URLs only")
         visited = sitemap_urls if sitemap_urls else {canonicalize(base_url)}
         return sorted(visited) if unlimited else sorted(visited)[:max_pages]
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
-        page = await browser.new_page()
+        # A normal browser user agent. Headless Chromium's default UA contains
+        # "HeadlessChrome", which many firewalls (Cloudflare, Akamai, etc.)
+        # answer with a block or challenge page that has no links.
+        context = await browser.new_context(user_agent=BROWSER_UA, locale="en-US")
+        await audit_auth.install(context)
+        page = await context.new_page()
 
-        to_visit = list(sitemap_urls or {canonicalize(base_url)})
-        if canonicalize(base_url) not in to_visit:
-            to_visit.insert(0, canonicalize(base_url))
+        # Work out which host the site really lives on before anything else.
+        _site_host = await _resolve_site_host(page, base_url)
+        home = canonicalize(base_url)
+        site_root = urlunparse((urlparse(home).scheme, _site_host, "/", "", "", ""))
+
+        sitemap_urls: set[str] = set()
+        for sm in await _discover_sitemaps_browser(page, site_root):
+            await _parse_sitemap_browser(page, sm, site_root, sitemap_urls, parsed_sitemaps)
+        if sitemap_urls:
+            _log(f"Loaded {len(sitemap_urls)} URLs from sitemap(s)")
+        else:
+            _log("No sitemap URLs found — crawling links from the homepage")
+
+        to_visit = list(sitemap_urls)
+        if home in to_visit:
+            to_visit.remove(home)
+        to_visit.insert(0, home)
 
         while to_visit and (unlimited or len(visited) < max_pages):
             url = to_visit.pop(0)
@@ -322,23 +462,44 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
             _log(f"Crawling ({len(visited)}/{limit_label}): {url}")
 
             try:
-                await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
                 hrefs = await page.eval_on_selector_all(
-                    "a[href]",
-                    "els => els.map(e => e.getAttribute('href'))"
-                )
+                    "a[href]", "els => els.map(e => e.getAttribute('href'))")
+                if not hrefs:
+                    # Menus built by JavaScript may not exist yet at
+                    # domcontentloaded; give the page a moment to finish.
+                    try:
+                        await page.wait_for_load_state("networkidle", timeout=10000)
+                    except Exception:
+                        pass
+                    hrefs = await page.eval_on_selector_all(
+                        "a[href]", "els => els.map(e => e.getAttribute('href'))")
+
+                # Resolve relative links against where the page actually ended
+                # up, not the URL requested (they differ after a redirect).
+                here = page.url
                 new_links = set()
                 for href in hrefs or []:
                     if not href or href.startswith(("javascript:", "data:", "#")):
                         continue
-                    abs_url = canonicalize(urljoin(url, href))
-                    if same_site(abs_url, abs_url, base_url) and not should_skip(abs_url):
+                    abs_url = canonicalize(urljoin(here, href))
+                    if same_site(abs_url, abs_url, site_root) and not should_skip(abs_url):
                         new_links.add(abs_url)
                         if abs_url != url:
                             _link_graph.setdefault(abs_url, set()).add(url)
                 to_visit.extend(new_links - visited)
+
+                if url == home and not new_links:
+                    status = resp.status if resp else "no response"
+                    title = (await page.title())[:80]
+                    _log(f"WARNING: the homepage returned HTTP {status} "
+                         f"(title: \"{title}\") with no links to other pages on "
+                         f"{_site_host}. If this is a block or challenge page, the "
+                         f"site's firewall is stopping the audit. Ask the site's "
+                         f"admin for a firewall rule and enter its header under "
+                         f"'Firewall access' in the app (see README).")
             except Exception as e:
-                _log(f"Crawl error on {url}: {e}")
+                _log(f"Crawl error on {url}: {str(e).splitlines()[0][:200]}")
 
         await browser.close()
 
@@ -382,7 +543,7 @@ async def run_cmd(cmd: list[str], timeout: int, retries: int = 3):
 async def run_lighthouse(url: str):
     stdout, _, rc = await run_cmd(
         [_LIGHTHOUSE, url, "--quiet", "--chrome-flags=--headless",
-         "--output=json", "--output-path=stdout"],
+         "--output=json", "--output-path=stdout", *audit_auth.lighthouse_flag()],
         timeout=240,
     )
     if stdout is None:
@@ -796,6 +957,8 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
             ] if on) or "no tools"
             _log(f"Starting{'  dry run' if dry_run else ' audit'} of {base_url} "
                  f"(max {limit_label} pages, concurrency {concurrency}, tools: {tools_label}){mode_label}")
+            if audit_auth.enabled():
+                _log(audit_auth.describe())
             if rate_limit_delay > 0 and not dry_run:
                 _log(f"Rate limit delay: {rate_limit_delay}s between audits")
 
@@ -898,6 +1061,9 @@ def start_audit():
         thin_threshold        = int(body.get("thin_threshold") or 50)
         slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
         group_min_pages       = max(2, int(body.get("group_min_pages") or 3))
+        # Optional firewall token. Kept in memory for this audit only.
+        audit_auth.configure(body.get("auth_header_name", ""),
+                             body.get("auth_header_value", ""), base_url)
 
         _audit_state["running"] = True
         t = threading.Thread(

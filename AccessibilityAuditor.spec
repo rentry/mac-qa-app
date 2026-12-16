@@ -18,6 +18,7 @@ datas = [
     ("qa_checks.py",              "."),
     ("page_auditor.py",           "."),
     ("issue_grouping.py",         "."),
+    ("audit_auth.py",             "."),
 ]
 
 hiddenimports = (

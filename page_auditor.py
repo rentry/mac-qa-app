@@ -16,6 +16,8 @@ import asyncio
 import json
 import os
 import re
+
+import audit_auth
 import shutil
 import time
 from pathlib import Path
@@ -177,6 +179,7 @@ async def audit_page(
                 "Chrome/122.0.0.0 Safari/537.36"
             )
         )
+        await audit_auth.install(context)
         page = await context.new_page()
 
         # page.goto() returns the response for the *final* document after any
