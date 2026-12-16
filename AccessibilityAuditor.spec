@@ -20,6 +20,7 @@ datas = [
     ("issue_grouping.py",         "."),
     ("audit_auth.py",             "."),
     ("login_window.py",           "."),
+    ("audit_cache.py",            "."),
 ]
 
 hiddenimports = (

@@ -41,6 +41,7 @@ except ImportError:
 import issue_grouping as _grouping
 import audit_auth
 import login_window
+import audit_cache
 
 try:
     import page_auditor as _pa_mod
@@ -161,11 +162,30 @@ def _log(msg: str):
 # This keeps the server self-contained; you can also import from the original
 # file if you prefer.
 
+# Links with these extensions are files, not pages: never crawled or audited.
+# (Broken-link checks still request them.) Anything else is also dropped if
+# the server doesn't answer with HTML — see _is_html.
 SKIP_EXTENSIONS = {
-    ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".svg",
-    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-    ".zip", ".rar", ".mp3", ".mp4", ".avi", ".mov",
+    # documents
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods",
+    ".odp", ".rtf", ".txt", ".csv", ".epub", ".key", ".pages", ".numbers",
+    # images
+    ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".avif", ".ico", ".heic",
+    ".bmp", ".tif", ".tiff",
+    # audio / video
+    ".mp3", ".m4a", ".wav", ".ogg", ".mp4", ".m4v", ".webm", ".avi", ".mov",
+    # archives / installers
+    ".zip", ".rar", ".7z", ".gz", ".tar", ".dmg", ".exe", ".pkg",
+    # feeds, data, and assets
+    ".xml", ".rss", ".atom", ".json", ".ics", ".css", ".js", ".map",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
 }
+
+
+def _is_html(content_type: str) -> bool:
+    """True for HTML responses. A missing header is given the benefit of the doubt."""
+    ct = (content_type or "").lower()
+    return not ct or "html" in ct
 
 _session = req_lib.Session()
 _session.headers.update({
@@ -313,6 +333,9 @@ def parse_sitemap(url: str, base_url: str, collected: set, parsed: set) -> set:
 # report a broken internal page on the pages that link to it.
 _link_graph: dict[str, set[str]] = {}
 
+# url → markup fingerprint, taken during the crawl (see audit_cache).
+_crawl_fp: dict[str, str] = {}
+
 
 async def _fetch_text(page, url: str) -> tuple[int | None, str, str]:
     """
@@ -414,6 +437,7 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
     """
     global _site_host
     _link_graph.clear()
+    _crawl_fp.clear()
     _site_host = ""
     unlimited = max_pages <= 0
     visited: set[str] = set()
@@ -452,6 +476,7 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
         else:
             _log("No sitemap URLs found — crawling links from the homepage")
 
+        non_pages: set[str] = set()   # URLs that turned out to be files, not HTML
         to_visit = list(sitemap_urls)
         if home in to_visit:
             to_visit.remove(home)
@@ -465,7 +490,20 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
             _log(f"Crawling ({len(visited)}/{limit_label}): {url}")
 
             try:
-                resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                try:
+                    resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                except Exception as e:
+                    # Files the browser downloads instead of displaying
+                    # (feeds, CSVs, archives) raise here — they aren't pages.
+                    if "Download is starting" in str(e):
+                        non_pages.add(url)
+                        continue
+                    raise
+                ctype = resp.headers.get("content-type", "") if resp else ""
+                if resp and resp.status < 400 and not _is_html(ctype):
+                    non_pages.add(url)
+                    _log(f"  ↳ not a web page ({ctype.split(';')[0]}) — skipped")
+                    continue
                 hrefs = await page.eval_on_selector_all(
                     "a[href]", "els => els.map(e => e.getAttribute('href'))")
                 if not hrefs:
@@ -497,6 +535,17 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                             _link_graph.setdefault(abs_url, set()).add(url)
                 to_visit.extend(new_links - visited)
 
+                # Fingerprint the page so unchanged pages can reuse last run's
+                # audit. Let it finish loading first so the snapshot is stable.
+                try:
+                    await page.wait_for_load_state("load", timeout=10000)
+                except Exception:
+                    pass
+                try:
+                    _crawl_fp[url] = audit_cache.fingerprint(await page.content())
+                except Exception:
+                    pass
+
                 if url == home and not audit_auth.logged_in() and \
                         audit_auth.is_login_page(here) and not audit_auth.is_login_page(url):
                     _log(f"WARNING: the homepage redirected to a login page ({here}). "
@@ -521,7 +570,9 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
 
         await browser.close()
 
-    _log(f"Crawl complete — {len(visited)} pages discovered")
+    visited -= non_pages
+    extra = f" ({len(non_pages)} non-page file(s) skipped)" if non_pages else ""
+    _log(f"Crawl complete — {len(visited)} pages discovered{extra}")
     return sorted(visited) if unlimited else sorted(visited)[:max_pages]
 
 
@@ -629,7 +680,7 @@ async def audit_all_async(urls: list[str], concurrency: int,
                           use_seo: bool = False, use_content_quality: bool = False,
                           use_anomalies: bool = False, use_performance: bool = False,
                           thin_threshold: int = 50, slow_threshold_ms: int = 3000,
-                          group_min_pages: int = 3):
+                          group_min_pages: int = 3, force_reaudit: bool = False):
 
     semaphore = asyncio.Semaphore(concurrency)
     # Lighthouse still needs its own Chrome; limit to 2 simultaneous
@@ -665,6 +716,22 @@ async def audit_all_async(urls: list[str], concurrency: int,
             _log("WARNING: axe-core not found — accessibility checks will be "
                  "skipped. Install with:  npm install -g axe-core")
 
+    # Results from the last run are reused for pages whose markup and audit
+    # settings are unchanged (see audit_cache.py).
+    cache = audit_cache.AuditCache(
+        base_url,
+        audit_cache.settings_key(
+            lighthouse=use_lighthouse and audit_auth.lighthouse_allowed(),
+            axe=use_axe, axe_version=axe_ver, links=use_broken_links,
+            seo=use_seo, content=use_content_quality, anomalies=use_anomalies,
+            performance=use_performance, thin=thin_threshold,
+            slow=slow_threshold_ms, logged_in=audit_auth.logged_in(),
+        ),
+        enabled=not force_reaudit,
+    )
+    if force_reaudit:
+        _log("Re-auditing every page (saved results ignored)")
+
     async def audit_one(url: str):
         async with semaphore:
             tools = []
@@ -675,6 +742,27 @@ async def audit_all_async(urls: list[str], concurrency: int,
             if use_content_quality: tools.append("content")
             if use_anomalies:       tools.append("anomalies")
             if use_performance:     tools.append("perf")
+            fp = _crawl_fp.get(url, "")
+            cached = cache.get(url, fp)
+            if cached:
+                _log(f"Unchanged, reusing last results: {url}")
+                findings = cached["findings"]
+                if use_seo:
+                    for t in cached.get("titles", []):
+                        all_titles.setdefault(t, []).append(url)
+                    for d in cached.get("descs", []):
+                        all_descs.setdefault(d, []).append(url)
+                if use_broken_links and QA_AVAILABLE:
+                    # Links can break without the page changing — always recheck.
+                    findings += await asyncio.get_running_loop().run_in_executor(
+                        None, lambda: _qa.check_links(
+                            cached.get("links", []), base_url,
+                            check_external_links, url_set, canon=canonicalize))
+                pages[url] = {"base_row": cached["base_row"],
+                              "issues": cached["issues"], "findings": findings}
+                _audit_state["audited_urls"] += 1
+                return
+
             _log(f"Auditing: {url} ({', '.join(tools) or 'dry'})")
 
             issues = []
@@ -726,17 +814,25 @@ async def audit_all_async(urls: list[str], concurrency: int,
 
             # ── QA checks ─────────────────────────────────────────────────────
             qa_findings = []
+            page_titles: dict = {}
+            page_descs: dict = {}
+            links = []
             if QA_AVAILABLE:
                 if soup is not None:
                     if use_broken_links:
+                        links = _qa.extract_links(url, soup)
                         qa_findings += await asyncio.get_running_loop().run_in_executor(
-                            None, lambda: _qa.check_broken_links(
-                                url, soup, base_url, check_external_links,
+                            None, lambda: _qa.check_links(
+                                links, base_url, check_external_links,
                                 url_set, canon=canonicalize))
                     if use_anomalies:
                         qa_findings += _qa.check_anomalies(url, soup, html or "")
                     if use_seo:
-                        qa_findings += _qa.check_seo_metadata(url, soup, all_titles, all_descs)
+                        qa_findings += _qa.check_seo_metadata(url, soup, page_titles, page_descs)
+                        for t in page_titles:
+                            all_titles.setdefault(t, []).append(url)
+                        for d in page_descs:
+                            all_descs.setdefault(d, []).append(url)
                     if use_content_quality:
                         qa_findings += _qa.check_content_quality(url, soup, thin_threshold)
                 if use_performance:
@@ -747,15 +843,35 @@ async def audit_all_async(urls: list[str], concurrency: int,
                             f"Redirects to {final_url}",
                             "Update links/sitemap to point at the final URL"))
 
-            pages[url] = {"base_row": _base_row(url, scores, resp_time_ms, qa_findings),
+            base_row = _base_row(url, scores, resp_time_ms, qa_findings)
+            pages[url] = {"base_row": base_row,
                           "issues": issues, "findings": qa_findings}
             _audit_state["audited_urls"] += 1
+
+            # Save for next run. Link findings aren't cached (they're rechecked
+            # every run from the stored link list); cross-page findings are
+            # added later and aren't part of this page's record.
+            cache.put(url, fp, {
+                "base_row": base_row,
+                "issues":   issues,
+                "findings": [f for f in qa_findings if f.get("check") != "broken_links"],
+                "links":    links,
+                "titles":   list(page_titles),
+                "descs":    list(page_descs),
+            })
 
             if rate_limit_delay > 0:
                 await asyncio.sleep(rate_limit_delay)
 
     try:
         await asyncio.gather(*[audit_one(u) for u in urls])
+        try:
+            cache.save()
+        except Exception as e:
+            _log(f"Could not save audit cache: {e}")
+        if cache.hits:
+            _log(f"Reused saved results for {cache.hits} unchanged page(s); "
+                 f"audited {len(urls) - cache.hits} new or changed page(s)")
 
         # ── Second opinion on failed external links ──────────────────────────
         if browser_pool and use_broken_links and check_external_links:
@@ -953,7 +1069,7 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                       use_seo: bool = False, use_content_quality: bool = False,
                       use_anomalies: bool = False, use_performance: bool = False,
                       thin_threshold: int = 50, slow_threshold_ms: int = 3000,
-                      group_min_pages: int = 3):
+                      group_min_pages: int = 3, force_reaudit: bool = False):
     _audit_state["start_time"] = time.time()
     _audit_state["done"] = False
     _audit_state["error"] = None
@@ -1008,7 +1124,8 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                                       use_performance=use_performance,
                                       thin_threshold=thin_threshold,
                                       slow_threshold_ms=slow_threshold_ms,
-                                      group_min_pages=group_min_pages)
+                                      group_min_pages=group_min_pages,
+                                      force_reaudit=force_reaudit)
         except Exception as e:
             _audit_state["error"] = str(e)
             _log(f"ERROR: {e}")
@@ -1083,6 +1200,7 @@ def start_audit():
         thin_threshold        = int(body.get("thin_threshold") or 50)
         slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
         group_min_pages       = max(2, int(body.get("group_min_pages") or 3))
+        force_reaudit         = bool(body.get("force_reaudit", False))
         # Optional firewall token. Kept in memory for this audit only.
         audit_auth.configure(base_url,
                              header_name=body.get("auth_header_name", ""),
@@ -1097,13 +1215,40 @@ def start_audit():
                   dry_run, rate_limit_delay, use_lighthouse, use_axe,
                   use_broken_links, check_external_links, use_seo,
                   use_content_quality, use_anomalies, use_performance,
-                  thin_threshold, slow_threshold_ms, group_min_pages),
+                  thin_threshold, slow_threshold_ms, group_min_pages,
+                  force_reaudit),
             daemon=True,
         )
         t.start()
 
     return jsonify({"status": "started"})
 
+
+
+# ── Saved results (audit cache) ──────────────────────────────────────────────
+
+def _site_from_request() -> str:
+    url = (request.args.get("url") or (request.get_json(silent=True) or {}).get("url") or "").strip()
+    if url and not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    return url
+
+
+@app.route("/api/cache/info")
+def cache_info():
+    url = _site_from_request()
+    return jsonify(audit_cache.info(url) if url else {"pages": 0})
+
+
+@app.route("/api/cache/clear", methods=["POST"])
+def cache_clear():
+    url = _site_from_request()
+    if not url:
+        return jsonify({"error": "Enter the site URL first"}), 400
+    if _audit_state["running"]:
+        return jsonify({"error": "Wait for the current audit to finish"}), 409
+    audit_cache.clear(url)
+    return jsonify(audit_cache.info(url))
 
 
 # ── Browser login window ─────────────────────────────────────────────────────

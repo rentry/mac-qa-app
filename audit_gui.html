@@ -741,6 +741,21 @@
         </fieldset>
       </details>
 
+      <div class="field cache-box">
+        <label class="auth-remember" style="margin-top:0">
+          <input type="checkbox" id="force-reaudit" /> Re-audit every page
+        </label>
+        <p class="auth-note" style="margin:.35rem 0 .4rem">
+          Pages that haven't changed since the last audit reuse their results;
+          links are always rechecked. Tick this after CSS-only fixes (like color
+          contrast) if the site doesn't version its stylesheets.
+        </p>
+        <div class="login-actions">
+          <span class="login-status" id="cache-status" style="margin:0"></span>
+          <button type="button" class="btn-secondary" id="cache-clear" hidden>Clear saved results</button>
+        </div>
+      </div>
+
       <div class="field">
         <label for="group-min">Group issues repeated on at least (pages)</label>
         <input type="number" id="group-min" value="3" min="2" max="1000" />
@@ -1028,6 +1043,7 @@ async function startAudit() {
     slow_threshold_ms:    +document.getElementById('slow-threshold').value || 3000,
     group_min_pages:      Math.max(2, +document.getElementById('group-min').value || 3),
     ...authFields(),
+    force_reaudit:        document.getElementById('force-reaudit').checked,
   };
 
   const r = await fetch(`${API}/start`, {
@@ -1115,6 +1131,7 @@ async function poll() {
       if (sRes.output_csv) _lastWrittenCsv = sRes.output_csv;
       const rRes = await fetch(`${API}/results`).then(r => r.json());
       allResults = rRes.results || [];
+      refreshCacheInfo();
       allGroups  = rRes.groups  || [];
       if (sRes.dry_run) {
         // Dry run: just show the URL list, no score summary
@@ -1523,6 +1540,34 @@ function authFields() {
   }
   return out;
 }
+
+// ── Saved results (cache) ─────────────────────────────────────────────────────
+async function refreshCacheInfo() {
+  const url = document.getElementById('url-input').value.trim();
+  const el = document.getElementById('cache-status');
+  const btn = document.getElementById('cache-clear');
+  if (!url) { el.textContent = ''; btn.hidden = true; return; }
+  try {
+    const r = await fetch(`${API}/cache/info?url=${encodeURIComponent(url)}`).then(r => r.json());
+    if (r.pages) {
+      const when = r.updated ? new Date(r.updated * 1000).toLocaleString() : '';
+      el.textContent = `Saved results for ${r.pages} page${r.pages === 1 ? '' : 's'}${when ? ` (last audit ${when})` : ''}.`;
+      btn.hidden = false;
+    } else {
+      el.textContent = 'No saved results for this site yet.';
+      btn.hidden = true;
+    }
+  } catch (e) { el.textContent = ''; btn.hidden = true; }
+}
+document.getElementById('url-input').addEventListener('change', refreshCacheInfo);
+document.getElementById('cache-clear').addEventListener('click', async () => {
+  const url = document.getElementById('url-input').value.trim();
+  try {
+    await fetch(`${API}/cache/clear`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ url }) });
+  } catch (e) { /* refresh shows the outcome */ }
+  refreshCacheInfo();
+});
 
 // ── Site login ────────────────────────────────────────────────────────────────
 function loginMode() {

@@ -148,12 +148,37 @@ def _check_link_status(abs_url: str):
     return status, err
 
 
-def check_broken_links(url: str, soup, base_url: str,
-                       check_external: bool = False,
-                       visited_urls: set = None,
-                       canon=None) -> list:
+def extract_links(url: str, soup) -> list[dict]:
     """
-    Check every <a href> on the page.
+    Every distinct http(s) <a href> on the page as [{"url", "text"}].
+    Kept separate from the status check so cached pages (whose HTML isn't
+    stored) can have their links re-checked on every run.
+    """
+    if not soup:
+        return []
+    links, seen = [], set()
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if not href or href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+            continue
+        abs_url = urljoin(url, href)
+        if urlparse(abs_url).scheme not in ("http", "https"):
+            continue
+        norm = abs_url.split("#")[0]
+        if norm in seen:
+            continue
+        seen.add(norm)
+        text = (a.get_text(strip=True) or a.get("aria-label") or href)[:80]
+        links.append({"url": norm, "text": text})
+    return links
+
+
+def check_links(links: list[dict], base_url: str,
+                check_external: bool = False,
+                visited_urls: set = None,
+                canon=None) -> list:
+    """
+    Check the status of links from extract_links.
 
     Internal links that point at pages the crawler already visited are skipped
     here — the server knows those pages' real status and reports any that are
@@ -165,29 +190,15 @@ def check_broken_links(url: str, soup, base_url: str,
       status     — HTTP status (or None if unreachable)
       link_text  — anchor text
     """
-    if not soup or not REQUESTS_OK:
+    if not REQUESTS_OK:
         return []
 
     findings = []
-    seen = set()
     base_host = urlparse(base_url).netloc.lower().removeprefix("www.")
 
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
-            continue
-
-        abs_url = urljoin(url, href)
-        parsed = urlparse(abs_url)
-        if parsed.scheme not in ("http", "https"):
-            continue
-
-        norm = abs_url.split("#")[0]
-        if norm in seen:
-            continue
-        seen.add(norm)
-
-        is_internal = parsed.netloc.lower().removeprefix("www.") == base_host
+    for link in links:
+        norm, link_text = link["url"], link["text"]
+        is_internal = urlparse(norm).netloc.lower().removeprefix("www.") == base_host
         if not is_internal and not check_external:
             continue
         if audit_auth.is_unsafe_when_logged_in(norm):
@@ -198,8 +209,6 @@ def check_broken_links(url: str, soup, base_url: str,
                 continue
 
         link_type = "internal" if is_internal else "external"
-        link_text = (a.get_text(strip=True) or a.get("aria-label") or href)[:80]
-
         status, err = _check_link_status(norm)
         if status is not None and status >= 400:
             findings.append(_finding(
@@ -223,6 +232,17 @@ def check_broken_links(url: str, soup, base_url: str,
             ))
 
     return findings
+
+
+def check_broken_links(url: str, soup, base_url: str,
+                       check_external: bool = False,
+                       visited_urls: set = None,
+                       canon=None) -> list:
+    """Extract and check every <a href> on a page."""
+    if not soup:
+        return []
+    return check_links(extract_links(url, soup), base_url,
+                       check_external, visited_urls, canon)
 
 
 # ── Error / soft-404 page detection ───────────────────────────────────────────

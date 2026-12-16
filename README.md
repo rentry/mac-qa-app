@@ -23,6 +23,36 @@ AccessibilityAuditor/
 
 ---
 
+## Re-running audits (saved results)
+
+Every audit crawls every page, but pages that haven't changed since the last
+audit reuse their saved results, so a re-run after fixes only re-audits the
+pages you touched. The log says how many pages were reused.
+
+A page counts as unchanged when both of these match the last run:
+
+- **Its rendered markup.** Markup-only fixes (alt text, ARIA, heading levels,
+  form labels) and stylesheet version bumps (`style.css?ver=…`) count as
+  changes. Things that differ on every load (nonces, security tokens, inline
+  script contents, HTML comments) don't.
+- **The audit settings:** which checks are on, their thresholds, the axe-core
+  version, and whether you're logged in. Changing any of these re-audits
+  everything.
+
+Always fresh on every run: the crawl, link checks, error pages, and everything
+compared across pages (repeated issues, duplicate titles).
+
+**Tick "Re-audit every page"** after CSS-only fixes, such as color contrast, on
+sites that don't add a version number to their stylesheet URLs. Those changes
+aren't visible in the page markup.
+
+Saved results are kept per site for 90 days in
+`~/Library/Application Support/AccessibilityAuditor/cache/`. They contain no
+page HTML and no credentials. **Clear saved results** in the app deletes them
+for the current site.
+
+---
+
 ## Staging sites and logins
 
 Open **Site access** in the app. Pick the option that matches how the site
