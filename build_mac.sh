@@ -40,7 +40,7 @@ $PYTHON -m pip install --quiet \
 echo "✓ Python packages ready"
 
 # ── 3. Check all required source files are present ────────────────────────────
-REQUIRED=("launcher.py" "audit_server.py" "setup_checker.py" "audit_gui.html" "AccessibilityAuditor.spec")
+REQUIRED=("launcher.py" "audit_server.py" "setup_checker.py" "audit_gui.html" "qa_checks.py" "page_auditor.py" "issue_grouping.py" "AccessibilityAuditor.spec")
 for f in "${REQUIRED[@]}"; do
     if [ ! -f "$f" ]; then
         echo "✗ Missing required file: $f"

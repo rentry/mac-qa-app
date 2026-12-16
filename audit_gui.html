@@ -16,7 +16,7 @@
     --warn: #f7a94f;
     --danger: #f75f5f;
     --text: #e8eaf2;
-    --muted: #7a8099;
+    --muted: #9ba5c9;
     --mono: 'DM Mono', monospace;
     --sans: 'Sora', sans-serif;
   }
@@ -251,7 +251,7 @@
   .chip.active, .chip:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
   .chip.error-chip.active   { background: var(--danger); border-color: var(--danger); color: #fff; }
   .chip.warning-chip.active { background: var(--warn);   border-color: var(--warn);   color: #111; }
-  .chip.notice-chip.active  { background: #7a8099;       border-color: #7a8099;       color: #fff; }
+  .chip.notice-chip.active  { background: #9ba5c9;       border-color: #9ba5c9;       color: #fff; }
 
   .search-wrap { position: relative; }
   .search-wrap input { padding-left: 2rem; width: 200px; }
@@ -323,6 +323,72 @@
   .sc-bad  { color: var(--danger); }
   .sc-na   { color: var(--muted); }
 
+  .url-cell a, .message-cell a, .pages-list a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .url-cell a:hover, .message-cell a:hover, .pages-list a:hover { text-decoration: underline; }
+  .url-cell a:focus-visible, .message-cell a:focus-visible, .pages-list a:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px;
+  }
+  .message-cell a { word-break: break-all; }
+
+  /* ── View tabs ── */
+  .view-tabs {
+    display: flex;
+    gap: .25rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: .9rem;
+  }
+  .view-tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--muted);
+    padding: .55rem .9rem;
+    font-size: .85rem;
+  }
+  .view-tab:hover { color: var(--text); }
+  .view-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .view-tab .count { font-family: var(--mono); font-size: .75rem; color: var(--muted); margin-left: .3rem; }
+  .view-hint { font-size: .78rem; color: var(--muted); margin-top: .5rem; line-height: 1.5; }
+
+  .scope-badge {
+    display: inline-block;
+    padding: .12rem .45rem;
+    border-radius: 100px;
+    font-size: .68rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .scope-sitewide { background: #2a1f3d; color: #c9a8ff; }
+  .scope-section  { background: #1a2e3d; color: #8cc8ff; }
+  .scope-repeated { background: #2b2a14; color: #e6d97a; }
+  .rep-tag { font-family: var(--mono); font-size: .68rem; color: var(--muted); margin-left: .35rem; white-space: nowrap; }
+
+  .pages-cell { min-width: 220px; }
+  .pages-cell summary {
+    cursor: pointer;
+    font-size: .78rem;
+    color: var(--text);
+  }
+  .pages-cell summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pages-list {
+    list-style: none;
+    margin-top: .4rem;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: var(--mono);
+    font-size: .72rem;
+    line-height: 1.7;
+  }
+  .scope-label { font-size: .72rem; color: var(--muted); margin-top: .3rem; line-height: 1.4; }
+
+  .dl-stack { display: flex; flex-direction: column; gap: .5rem; }
+  .dl-stack .btn-secondary { width: 100%; text-align: left; font-size: .82rem; }
+  .dl-stack .dl-sub { display: block; font-size: .7rem; color: var(--muted); font-weight: 400; margin-top: 2px; }
+
   .message-cell {
     max-width: 320px;
     color: var(--muted);
@@ -371,6 +437,77 @@
   .conn-ok   { background: var(--accent2); }
   .conn-err  { background: var(--danger); }
   .conn-wait { background: var(--warn); }
+
+  /* ── Checks grid ── */
+  .checks-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    cursor: pointer;
+    transition: background .12s;
+    margin: 0;
+  }
+  .check-item:hover { background: rgba(255,255,255,.04); }
+  .check-item + .check-item { border-top: 1px solid var(--border); }
+
+  .check-item .chk {
+    width: 13px; height: 13px;
+    min-width: 13px; min-height: 13px;
+    margin-top: 3px;
+    cursor: pointer;
+    accent-color: var(--accent);
+    appearance: checkbox;
+    -webkit-appearance: checkbox;
+  }
+
+  .check-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .check-name {
+    font-size: .82rem;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .check-desc {
+    font-size: .72rem;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
+  .check-sub .check-name,
+  .check-sub .check-desc { font-size: .75rem; }
+
+  input.threshold-input {
+    width: 56px;
+    padding: 1px 4px;
+    font-size: .72rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: var(--mono);
+    display: inline-block;
+    vertical-align: baseline;
+  }
+  input.threshold-input:focus { outline: none; border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -418,20 +555,88 @@
       </div>
 
       <div class="field">
-        <label style="margin-bottom:.5rem;display:block">Tools to run</label>
-        <div style="display:flex;flex-direction:column;gap:.4rem">
-          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
-            <input type="checkbox" id="use-lighthouse" checked
-                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
-            Lighthouse
-            <span style="color:var(--muted);font-size:.78rem">(performance, accessibility score, SEO, best practices)</span>
+        <label style="margin-bottom:.4rem;display:block">Checks to run</label>
+        <div class="checks-grid">
+
+          <label class="check-item">
+            <input type="checkbox" id="use-lighthouse" checked class="chk" />
+            <span class="check-body">
+              <span class="check-name">Lighthouse</span>
+              <span class="check-desc">Accessibility, performance, SEO &amp; best practice scores</span>
+            </span>
           </label>
-          <label style="display:flex;align-items:center;gap:.6rem;margin:0;color:var(--text);cursor:pointer;font-size:.88rem">
-            <input type="checkbox" id="use-pa11y" checked
-                   style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--accent);appearance:checkbox;-webkit-appearance:checkbox" />
-            pa11y
-            <span style="color:var(--muted);font-size:.78rem">(detailed accessibility issues)</span>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-pa11y" checked class="chk" />
+            <span class="check-body">
+              <span class="check-name">Accessibility issues</span>
+              <span class="check-desc">Detailed WCAG violations via axe-core</span>
+            </span>
           </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-broken-links" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Broken links</span>
+              <span class="check-desc">Flags 4xx/5xx on internal links</span>
+            </span>
+          </label>
+
+          <label class="check-item check-sub" id="ext-links-label" style="opacity:.4;pointer-events:none">
+            <input type="checkbox" id="check-external-links" disabled class="chk" style="margin-left:12px" />
+            <span class="check-body">
+              <span class="check-name">Include external links</span>
+              <span class="check-desc">Slower — may be rate-limited</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-seo" class="chk" />
+            <span class="check-body">
+              <span class="check-name">SEO &amp; metadata</span>
+              <span class="check-desc">Titles, descriptions, H1s, canonicals, OG tags</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-content-quality" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Content quality</span>
+              <span class="check-desc">Reading grade level &amp; thin content
+                (&lt;<input type="number" id="thin-threshold" value="50" min="1" max="500"
+                  class="threshold-input" onclick="event.stopPropagation()" /> words)
+              </span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-anomalies" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Anomalies</span>
+              <span class="check-desc">Placeholder copy, missing alt text, mixed content</span>
+            </span>
+          </label>
+
+          <label class="check-item">
+            <input type="checkbox" id="use-performance" class="chk" />
+            <span class="check-body">
+              <span class="check-name">Response time</span>
+              <span class="check-desc">Flag pages slower than
+                <input type="number" id="slow-threshold" value="3000" min="500" max="30000" step="500"
+                  class="threshold-input" onclick="event.stopPropagation()" /> ms
+              </span>
+            </span>
+          </label>
+
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="group-min">Group issues repeated on at least (pages)</label>
+        <input type="number" id="group-min" value="3" min="2" max="1000" />
+        <div style="font-size:.72rem;color:var(--muted);margin-top:.3rem">
+          Issues found on this many pages or more (e.g. a header link) are listed
+          once under “Repeated issues” instead of on every page.
         </div>
       </div>
 
@@ -449,16 +654,11 @@
         </div>
       </div>
 
-      <div class="field" style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem">
-        <input type="checkbox" id="dry-run" style="width:15px;height:15px;min-width:15px;min-height:15px;cursor:pointer;accent-color:var(--warn);appearance:checkbox;-webkit-appearance:checkbox" />
-        <label for="dry-run" style="margin:0;color:var(--text);cursor:pointer">
-          Dry run <span style="color:var(--muted);font-size:.78rem">(crawl only — discover pages without auditing)</span>
-        </label>
-      </div>
-
       <div style="display:flex;gap:.5rem">
         <button class="btn-primary" id="start-btn" onclick="startAudit()" style="flex:1">Run audit</button>
-        <button class="btn-secondary" id="dryrun-btn" onclick="startDryRun()" title="Crawl only — no auditing" style="padding:.75rem 1rem;font-size:.8rem">Dry run</button>
+        <button class="btn-secondary" id="dryrun-btn" onclick="startDryRun()"
+                title="Crawl only — discover pages without auditing"
+                style="padding:.75rem 1rem;font-size:.8rem">Dry run</button>
       </div>
     </div>
 
@@ -487,7 +687,14 @@
 
     <!-- Download -->
     <div id="dl-section" style="display:none">
-      <button class="btn-secondary" style="width:100%" onclick="downloadCSV()">⬇ Download CSV results</button>
+      <div class="dl-stack">
+        <button class="btn-secondary" onclick="downloadCSV('page')">⬇ Page-specific issues
+          <span class="dl-sub">Start here — repeated issues removed</span></button>
+        <button class="btn-secondary" onclick="downloadCSV('repeated')">⬇ Repeated issues
+          <span class="dl-sub">One row per issue, with every page it's on</span></button>
+        <button class="btn-secondary" onclick="downloadCSV('all')">⬇ All findings
+          <span class="dl-sub">Every issue on every page, with scope columns</span></button>
+      </div>
     </div>
 
   </aside>
@@ -504,9 +711,14 @@
           <div class="sub">total</div>
         </div>
         <div class="score-card" id="card-issues">
-          <div class="label">Total issues</div>
+          <div class="label">Page-specific</div>
           <div class="value" id="sv-issues">—</div>
-          <div class="sub">pa11y findings</div>
+          <div class="sub">issue rows</div>
+        </div>
+        <div class="score-card" id="card-groups">
+          <div class="label">Repeated issues</div>
+          <div class="value" id="sv-groups">—</div>
+          <div class="sub" id="sv-groups-sub">across pages</div>
         </div>
         <div class="score-card" id="card-a11y">
           <div class="label">Avg accessibility</div>
@@ -533,6 +745,14 @@
 
     <!-- Results table -->
     <div id="results-area">
+      <div class="view-tabs" role="tablist" aria-label="Results view">
+        <button class="view-tab active" role="tab" aria-selected="true" data-view="page" onclick="setView('page')">
+          Page-specific<span class="count" id="vc-page"></span></button>
+        <button class="view-tab" role="tab" aria-selected="false" data-view="repeated" onclick="setView('repeated')">
+          Repeated issues<span class="count" id="vc-repeated"></span></button>
+        <button class="view-tab" role="tab" aria-selected="false" data-view="all" onclick="setView('all')">
+          All findings<span class="count" id="vc-all"></span></button>
+      </div>
       <div class="table-header">
         <h2>Results <span id="result-count" style="color:var(--muted);font-weight:400;font-size:.85rem"></span></h2>
         <div class="filters">
@@ -540,29 +760,38 @@
           <span class="chip error-chip" data-filter="error" onclick="setFilter('error', this)">Errors</span>
           <span class="chip warning-chip" data-filter="warning" onclick="setFilter('warning', this)">Warnings</span>
           <span class="chip notice-chip" data-filter="notice" onclick="setFilter('notice', this)">Notices</span>
-          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean pages</span>
+          <span class="chip" data-filter="none" onclick="setFilter('none', this)">Clean</span>
+          <span class="chip" data-filter="broken_links" onclick="setFilter('broken_links', this)">Links</span>
+          <span class="chip" data-filter="seo_metadata" onclick="setFilter('seo_metadata', this)">SEO</span>
+          <span class="chip" data-filter="content_quality" onclick="setFilter('content_quality', this)">Content</span>
+          <span class="chip" data-filter="anomalies" onclick="setFilter('anomalies', this)">Anomalies</span>
+          <span class="chip" data-filter="performance" onclick="setFilter('performance', this)">Perf</span>
         </div>
         <div class="search-wrap">
           <span class="ico">⌕</span>
-          <input type="text" id="search-input" placeholder="Filter URLs…" oninput="onSearch()" />
+          <input type="text" id="search-input" placeholder="Filter URLs or text…" oninput="onSearch()" aria-label="Filter results" />
         </div>
       </div>
+      <div class="view-hint" id="view-hint"></div>
 
       <div class="table-wrap" style="margin-top:.75rem">
         <table>
-          <thead>
+          <thead id="result-thead">
             <tr>
               <th onclick="sortBy('url')">URL ↕</th>
+              <th onclick="sortBy('source')">Source ↕</th>
               <th onclick="sortBy('issue_type')">Type ↕</th>
               <th onclick="sortBy('accessibility_score')" style="text-align:center">A11y ↕</th>
               <th onclick="sortBy('performance')" style="text-align:center">Perf ↕</th>
-              <th onclick="sortBy('seo')" style="text-align:center">SEO ↕</th>
+              <th onclick="sortBy('seo_score')" style="text-align:center">SEO ↕</th>
               <th onclick="sortBy('best_practices')" style="text-align:center">BP ↕</th>
+              <th onclick="sortBy('reading_grade')" style="text-align:center">Grade ↕</th>
+              <th onclick="sortBy('response_time_ms')" style="text-align:center">ms ↕</th>
               <th>Issue</th>
             </tr>
           </thead>
           <tbody id="result-tbody">
-            <tr><td colspan="7">
+            <tr><td colspan="10">
               <div class="empty-state">
                 <div class="big">◎</div>
                 <p>Run an audit to see results here.</p>
@@ -586,6 +815,8 @@
 <script>
 const API = 'http://localhost:5000/api';
 let allResults = [];
+let allGroups  = [];
+let view       = 'page';
 let filtered   = [];
 let sortKey    = 'url';
 let sortAsc    = true;
@@ -594,6 +825,7 @@ let searchQ    = '';
 let page       = 1;
 const PAGE_SIZE = 50;
 let pollTimer  = null;
+let _lastWrittenCsv = '';
 
 // ── Connection check ────────────────────────────────────────────────────────
 async function checkConn() {
@@ -614,9 +846,10 @@ async function checkConn() {
 async function startAudit() {
   const url = document.getElementById('url-input').value.trim();
   if (!url) { showToast('Please enter a URL'); return; }
-  const useLH  = document.getElementById('use-lighthouse').checked;
-  const usePa  = document.getElementById('use-pa11y').checked;
-  if (!useLH && !usePa) { showToast('Please select at least one tool to run'); return; }
+  const anyCheck = ['use-lighthouse','use-pa11y','use-broken-links',
+    'use-seo','use-content-quality','use-anomalies','use-performance']
+    .some(id => document.getElementById(id).checked);
+  if (!anyCheck) { showToast('Please select at least one check to run'); return; }
 
   const ok = await checkConn();
   if (!ok) { showToast('Server not reachable'); return; }
@@ -627,18 +860,27 @@ async function startAudit() {
   document.getElementById('summary-area').style.display = 'none';
   document.getElementById('dl-section').style.display = 'none';
   document.getElementById('log-box').textContent = '';
-  allResults = []; filtered = [];
+  allResults = []; allGroups = []; filtered = [];
   renderTable();
 
   const body = {
     url,
-    max_pages:         +document.getElementById('max-pages').value,
-    concurrency:       +document.getElementById('concurrency').value,
-    output_dir:        document.getElementById('output-dir').value.trim(),
-    rate_limit_delay:  +document.getElementById('rate-limit').value,
-    dry_run:           document.getElementById('dry-run').checked,
-    use_lighthouse:    document.getElementById('use-lighthouse').checked,
-    use_pa11y:         document.getElementById('use-pa11y').checked,
+    max_pages:            +document.getElementById('max-pages').value,
+    concurrency:          +document.getElementById('concurrency').value,
+    output_dir:           document.getElementById('output-dir').value.trim(),
+    rate_limit_delay:     +document.getElementById('rate-limit').value,
+    dry_run:              false,
+    use_lighthouse:       document.getElementById('use-lighthouse').checked,
+    use_pa11y:            document.getElementById('use-pa11y').checked,
+    use_broken_links:     document.getElementById('use-broken-links').checked,
+    check_external_links: document.getElementById('check-external-links').checked,
+    use_seo:              document.getElementById('use-seo').checked,
+    use_content_quality:  document.getElementById('use-content-quality').checked,
+    use_anomalies:        document.getElementById('use-anomalies').checked,
+    use_performance:      document.getElementById('use-performance').checked,
+    thin_threshold:       +document.getElementById('thin-threshold').value || 50,
+    slow_threshold_ms:    +document.getElementById('slow-threshold').value || 3000,
+    group_min_pages:      Math.max(2, +document.getElementById('group-min').value || 3),
   };
 
   const r = await fetch(`${API}/start`, {
@@ -659,9 +901,48 @@ async function startAudit() {
 }
 
 async function startDryRun() {
-  document.getElementById('dry-run').checked = true;
-  await startAudit();
-  document.getElementById('dry-run').checked = false;
+  // Same as startAudit but forces dry_run: true
+  const url = document.getElementById('url-input').value.trim();
+  if (!url) { showToast('Please enter a URL'); return; }
+
+  const ok = await checkConn();
+  if (!ok) { showToast('Server not reachable'); return; }
+
+  document.getElementById('start-btn').disabled = true;
+  document.getElementById('dryrun-btn').disabled = true;
+  document.getElementById('progress-panel').style.display = 'block';
+  document.getElementById('summary-area').style.display = 'none';
+  document.getElementById('dl-section').style.display = 'none';
+  document.getElementById('log-box').textContent = '';
+  allResults = []; allGroups = []; filtered = [];
+  renderTable();
+
+  const body = {
+    url,
+    max_pages:        +document.getElementById('max-pages').value,
+    concurrency:      +document.getElementById('concurrency').value,
+    output_dir:       document.getElementById('output-dir').value.trim(),
+    rate_limit_delay: +document.getElementById('rate-limit').value,
+    dry_run:          true,
+    use_lighthouse:   false,
+    use_pa11y:        false,
+  };
+
+  const r = await fetch(`${API}/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+
+  if (!r || !r.ok) {
+    const msg = r ? (await r.json().catch(() => ({}))).error : 'Server error';
+    showToast(msg || 'Failed to start dry run');
+    document.getElementById('start-btn').disabled = false;
+    document.getElementById('dryrun-btn').disabled = false;
+    return;
+  }
+
+  startPolling();
 }
 
 // ── Polling ─────────────────────────────────────────────────────────────────
@@ -683,8 +964,10 @@ async function poll() {
       clearInterval(pollTimer);
       document.getElementById('start-btn').disabled = false;
       document.getElementById('dryrun-btn').disabled = false;
+      if (sRes.output_csv) _lastWrittenCsv = sRes.output_csv;
       const rRes = await fetch(`${API}/results`).then(r => r.json());
       allResults = rRes.results || [];
+      allGroups  = rRes.groups  || [];
       if (sRes.dry_run) {
         // Dry run: just show the URL list, no score summary
         document.getElementById('summary-area').style.display = 'none';
@@ -737,7 +1020,8 @@ function clearLog() {
 // ── Summary cards ────────────────────────────────────────────────────────────
 function buildSummary() {
   const pages = new Set(allResults.map(r => r.url)).size;
-  const issues = allResults.filter(r => r.issue_type && r.issue_type !== 'none').length;
+  const issues = allResults.filter(r => r.issue_type && r.issue_type !== 'none' && !r.group_id).length;
+  const sitewide = allGroups.filter(g => g.scope === 'sitewide').length;
 
   const withScores = allResults.filter(r => r.accessibility_score !== '');
   const avg = key => {
@@ -747,15 +1031,24 @@ function buildSummary() {
 
   setScoreCard('sv-pages', 'card-pages', pages, null);
   setScoreCard('sv-issues', 'card-issues', issues, null);
+  setScoreCard('sv-groups', 'card-groups', allGroups.length, null);
+  document.getElementById('sv-groups-sub').textContent =
+    sitewide ? `${sitewide} site-wide` : 'across pages';
   setScoreCard('sv-a11y',   'card-a11y',   avg('accessibility_score'), '%');
   setScoreCard('sv-perf',   'card-perf',   avg('performance'), '%');
-  setScoreCard('sv-seo',    'card-seo',    avg('seo'), '%');
+  setScoreCard('sv-seo',    'card-seo',    avg('seo_score'), '%');
   setScoreCard('sv-bp',     'card-bp',     avg('best_practices'), '%');
 }
 
 function setScoreCard(valId, cardId, val, suffix) {
   const el = document.getElementById(valId);
   const card = document.getElementById(cardId);
+  if (suffix === null && val !== null && val !== undefined) {
+    // Plain counts, not 0–100 scores
+    el.textContent = val;
+    card.className = 'score-card';
+    return;
+  }
   if (val === null || val === undefined) {
     el.textContent = '—';
     card.className = 'score-card score-none';
@@ -788,31 +1081,121 @@ function sortBy(key) {
   applyFilters();
 }
 
+function setView(v) {
+  view = v;
+  document.querySelectorAll('.view-tab').forEach(t => {
+    const on = t.dataset.view === v;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  // "Clean" only makes sense for per-page views
+  page = 1;
+  applyFilters();
+}
+
+const SOURCE_FILTERS = new Set(['broken_links','seo_metadata','content_quality','anomalies','performance']);
+
+function matchesType(r) {
+  if (filterType === 'all') return true;
+  if (SOURCE_FILTERS.has(filterType)) return r.source === filterType;
+  return r.issue_type === filterType;
+}
+
 function applyFilters() {
-  filtered = allResults.filter(r => {
-    const typeOk = filterType === 'all' || r.issue_type === filterType;
-    const searchOk = !searchQ || r.url.toLowerCase().includes(searchQ);
-    return typeOk && searchOk;
-  });
+  if (view === 'repeated') {
+    filtered = allGroups.filter(g => {
+      const searchOk = !searchQ ||
+        g.issue_message.toLowerCase().includes(searchQ) ||
+        (g.issue_selector || '').toLowerCase().includes(searchQ) ||
+        g.affected_urls.some(u => u.toLowerCase().includes(searchQ));
+      return matchesType(g) && searchOk;
+    });
+    const k = ['pages_affected','source','issue_type','issue_message','scope'].includes(sortKey) ? sortKey : null;
+    if (k) filtered.sort(cmp(k));
+  } else {
+    filtered = allResults.filter(r => {
+      if (view === 'page' && r.group_id) return false;
+      const searchOk = !searchQ ||
+        r.url.toLowerCase().includes(searchQ) ||
+        (r.issue_message || '').toLowerCase().includes(searchQ);
+      return matchesType(r) && searchOk;
+    });
+    filtered.sort(cmp(sortKey));
+  }
 
-  filtered.sort((a, b) => {
-    let va = a[sortKey] ?? '', vb = b[sortKey] ?? '';
-    if (!isNaN(+va) && !isNaN(+vb)) { va = +va; vb = +vb; }
-    if (va < vb) return sortAsc ? -1 : 1;
-    if (va > vb) return sortAsc ? 1 : -1;
-    return 0;
-  });
-
+  updateViewCounts();
   document.getElementById('result-count').textContent =
-    filtered.length ? `(${filtered.length} rows)` : '';
+    filtered.length ? `(${filtered.length} ${view === 'repeated' ? 'issues' : 'rows'})` : '';
   renderTable();
   renderPagination();
 }
 
+function cmp(key) {
+  return (a, b) => {
+    let va = a[key] ?? '', vb = b[key] ?? '';
+    if (va !== '' && vb !== '' && !isNaN(+va) && !isNaN(+vb)) { va = +va; vb = +vb; }
+    if (va < vb) return sortAsc ? -1 : 1;
+    if (va > vb) return sortAsc ? 1 : -1;
+    return 0;
+  };
+}
+
+function updateViewCounts() {
+  if (!allResults.length) {
+    ['vc-page','vc-repeated','vc-all'].forEach(id => document.getElementById(id).textContent = '');
+    document.getElementById('view-hint').textContent = '';
+    return;
+  }
+  const pageRows = allResults.filter(r => !r.group_id && r.issue_type !== 'none').length;
+  const allRows  = allResults.filter(r => r.issue_type !== 'none').length;
+  document.getElementById('vc-page').textContent = pageRows;
+  document.getElementById('vc-repeated').textContent = allGroups.length;
+  document.getElementById('vc-all').textContent = allRows;
+  const hidden = allResults.filter(r => r.group_id).length;
+  document.getElementById('view-hint').textContent = {
+    page: hidden
+      ? `${hidden} rows from ${allGroups.length} repeated issue${allGroups.length === 1 ? '' : 's'} are hidden here — see “Repeated issues”.`
+      : 'No issues repeated across enough pages to group.',
+    repeated: 'Each issue is listed once. Site-wide issues usually live in the global header, footer, or layout; section issues in that section’s template.',
+    all: 'Every finding on every page, including repeated ones.',
+  }[view];
+}
+
+const PAGE_HEAD = `
+  <tr>
+    <th onclick="sortBy('url')">URL ↕</th>
+    <th onclick="sortBy('source')">Source ↕</th>
+    <th onclick="sortBy('issue_type')">Type ↕</th>
+    <th onclick="sortBy('accessibility_score')" style="text-align:center">A11y ↕</th>
+    <th onclick="sortBy('performance')" style="text-align:center">Perf ↕</th>
+    <th onclick="sortBy('seo_score')" style="text-align:center">SEO ↕</th>
+    <th onclick="sortBy('best_practices')" style="text-align:center">BP ↕</th>
+    <th onclick="sortBy('reading_grade')" style="text-align:center">Grade ↕</th>
+    <th onclick="sortBy('response_time_ms')" style="text-align:center">ms ↕</th>
+    <th>Issue</th>
+  </tr>`;
+
+const GROUP_HEAD = `
+  <tr>
+    <th onclick="sortBy('scope')">Scope ↕</th>
+    <th onclick="sortBy('pages_affected')" style="text-align:center">Pages ↕</th>
+    <th onclick="sortBy('source')">Source ↕</th>
+    <th onclick="sortBy('issue_type')">Type ↕</th>
+    <th>Issue</th>
+    <th>Affected pages</th>
+  </tr>`;
+
 function renderTable() {
+  const thead = document.getElementById('result-thead');
+  thead.innerHTML = view === 'repeated' ? GROUP_HEAD : PAGE_HEAD;
+  const cols = view === 'repeated' ? 6 : 10;
+
   const tbody = document.getElementById('result-tbody');
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="big">◎</div><p>${allResults.length ? 'No rows match your filters.' : 'Run an audit to see results here.'}</p></div></td></tr>`;
+    const msg = !allResults.length ? 'Run an audit to see results here.'
+      : view === 'repeated' && !allGroups.length ? 'No issues were repeated across enough pages to group.'
+      : 'No rows match your filters.';
+    tbody.innerHTML = `<tr><td colspan="${cols}"><div class="empty-state"><div class="big">◎</div><p>${msg}</p></div></td></tr>`;
     document.getElementById('showing-label').textContent = '';
     return;
   }
@@ -823,15 +1206,36 @@ function renderTable() {
   document.getElementById('showing-label').textContent =
     `Showing ${start + 1}–${Math.min(start + PAGE_SIZE, filtered.length)} of ${filtered.length}`;
 
+  if (view === 'repeated') {
+    tbody.innerHTML = slice.map(g => `
+      <tr>
+        <td>${scopeBadge(g.scope)}</td>
+        <td class="score-cell">${g.pages_affected}<div class="scope-label">${g.pct_of_pages}%</div></td>
+        <td>${sourceBadge(g.source)}</td>
+        <td>${typeBadge(g.issue_type)}</td>
+        <td class="message-cell">${linkify(g.issue_message)}${g.issue_selector ? `<div class="scope-label">${escHtml(g.issue_selector)}</div>` : ''}<div class="scope-label">${escHtml(g.scope_label)}</div></td>
+        <td class="pages-cell">
+          <details>
+            <summary>${g.pages_affected} page${g.pages_affected === 1 ? '' : 's'}</summary>
+            <ul class="pages-list">${g.affected_urls.map(u => `<li>${urlLink(u)}</li>`).join('')}</ul>
+          </details>
+        </td>
+      </tr>`).join('');
+    return;
+  }
+
   tbody.innerHTML = slice.map(r => `
     <tr>
-      <td class="url-cell" title="${escHtml(r.url)}">${escHtml(r.url)}</td>
+      <td class="url-cell" title="${escHtml(r.url)}">${urlLink(r.url)}</td>
+      <td>${sourceBadge(r.source)}</td>
       <td>${typeBadge(r.issue_type)}</td>
       <td class="score-cell ${scoreClass(r.accessibility_score)}">${fmtScore(r.accessibility_score)}</td>
       <td class="score-cell ${scoreClass(r.performance)}">${fmtScore(r.performance)}</td>
-      <td class="score-cell ${scoreClass(r.seo)}">${fmtScore(r.seo)}</td>
+      <td class="score-cell ${scoreClass(r.seo_score)}">${fmtScore(r.seo_score)}</td>
       <td class="score-cell ${scoreClass(r.best_practices)}">${fmtScore(r.best_practices)}</td>
-      <td class="message-cell">${escHtml(r.issue_message || '')}</td>
+      <td class="score-cell ${r.reading_grade ? (r.reading_grade > 14 ? 'sc-bad' : r.reading_grade > 10 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.reading_grade || '&#8212;'}</td>
+      <td class="score-cell ${r.response_time_ms ? (r.response_time_ms > 3000 ? 'sc-bad' : r.response_time_ms > 1500 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.response_time_ms ? r.response_time_ms+'ms' : '&#8212;'}</td>
+      <td class="message-cell">${linkify(r.issue_message || '')}${r.group_id ? `<span class="rep-tag" title="${escHtml(r.scope_label)}">${scopeBadge(r.scope)} ×${r.pages_affected}</span>` : ''}</td>
     </tr>`).join('');
 }
 
@@ -853,13 +1257,25 @@ function goPage(n) {
 }
 
 // ── Download ─────────────────────────────────────────────────────────────────
-function downloadCSV() {
-  const dir = document.getElementById('output-dir').value.trim();
-  const fname = dir ? dir + '/accessibility_audit.csv' : 'accessibility_audit.csv';
-  window.open(`${API}/download/csv?file=${encodeURIComponent(fname)}`);
+function downloadCSV(kind) {
+  // The server only serves files it wrote during this run.
+  window.open(`${API}/download/csv?kind=${encodeURIComponent(kind || 'page')}`);
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+function sourceBadge(source) {
+  const s = (source || '').toLowerCase();
+  const colors = {
+    'pa11y': '#1a3a5c', 'axe': '#1a3a5c', 'lighthouse': '#1a2e4a',
+    'broken_links': '#3d1a1a', 'seo_metadata': '#1a2e1a',
+    'content_quality': '#2e1a3d', 'anomalies': '#3d2e1a',
+    'performance': '#1a3d3d',
+  };
+  const bg = colors[s] || 'var(--surface2)';
+  const label = s || 'none';
+  return `<span class="badge" style="background:${bg};border:none;font-size:.68rem">${escHtml(label)}</span>`;
+}
+
 function typeBadge(type) {
   const t = (type || 'none').toLowerCase();
   const cls = t === 'error' ? 'badge-error' : t === 'warning' ? 'badge-warning' : t === 'notice' ? 'badge-notice' : 'badge-none';
@@ -876,6 +1292,26 @@ function scoreClass(v) {
   const n = +v;
   if (isNaN(n) || v === '') return 'sc-na';
   return n >= 90 ? 'sc-good' : n >= 50 ? 'sc-mid' : 'sc-bad';
+}
+
+function urlLink(u) {
+  const safe = /^https?:\/\//i.test(u) ? u : '#';
+  return `<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer">${escHtml(u)}</a>`;
+}
+
+// Escape, then turn any http(s) URLs in the text into links.
+function linkify(text) {
+  return escHtml(text).replace(/https?:\/\/[^\s<>"')]+/g, m => {
+    const clean = m.replace(/[.,;:]+$/, '');
+    const tail  = m.slice(clean.length);
+    return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${tail}`;
+  });
+}
+
+function scopeBadge(scope) {
+  const labels = { sitewide: 'site-wide', section: 'section', repeated: 'repeated' };
+  if (!labels[scope]) return '';
+  return `<span class="scope-badge scope-${scope}">${labels[scope]}</span>`;
 }
 
 function escHtml(s) {
@@ -916,6 +1352,16 @@ async function loadDefaultDir() {
     if (data.path) document.getElementById('output-dir').value = data.path;
   } catch {}
 }
+
+// ── Checkbox dependencies ────────────────────────────────────────────────────
+document.getElementById('use-broken-links').addEventListener('change', function() {
+  const ext = document.getElementById('check-external-links');
+  const lbl = document.getElementById('ext-links-label');
+  ext.disabled = !this.checked;
+  lbl.style.opacity = this.checked ? '1' : '0.4';
+  lbl.style.pointerEvents = this.checked ? 'auto' : 'none';
+  if (!this.checked) ext.checked = false;
+});
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 checkConn();

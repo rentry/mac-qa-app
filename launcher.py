@@ -154,45 +154,29 @@ def run_setup_window(on_complete):
     root.mainloop()
 
 
-# ── Menubar window ────────────────────────────────────────────────────────────
-def run_menubar_window(port: int):
+# ── Flat button helper ────────────────────────────────────────────────────────
+# On macOS, tk.Button is drawn by the native Aqua theme, which ignores the
+# `bg` option. The result is a white button with our light `fg` text on it —
+# unreadable. A Label honours bg/fg on every platform, so we build buttons
+# from Labels and wire up mouse + keyboard activation ourselves.
+def flat_button(parent, text, command, bg, fg, hover_bg, font=("SF Pro Text", 11)):
     import tkinter as tk
 
-    root = tk.Tk()
-    root.title("Accessibility Auditor")
-    root.geometry("280x110")
-    root.resizable(False, False)
-    root.configure(bg="#161920")
+    btn = tk.Label(parent, text=text, bg=bg, fg=fg, font=font,
+                   padx=12, pady=5, cursor="hand2", takefocus=1,
+                   highlightthickness=2, highlightbackground=parent["bg"],
+                   highlightcolor="#9ec2ff")
 
-    root.update_idletasks()
-    x = root.winfo_screenwidth() - 300
-    root.geometry(f"280x110+{x}+40")
-    root.lift()
+    def _invoke(_event=None):
+        command()
+        return "break"
 
-    tk.Label(root, text="◉  Accessibility Auditor running",
-             bg="#161920", fg="#3dd68c",
-             font=("SF Pro Text", 11, "bold")).pack(pady=(16, 6), padx=16, anchor="w")
-    tk.Label(root, text=f"Server at http://localhost:{port}",
-             bg="#161920", fg="#7a8099",
-             font=("SF Pro Mono", 9)).pack(padx=16, anchor="w")
-
-    btn_frame = tk.Frame(root, bg="#161920")
-    btn_frame.pack(pady=10, padx=16, fill="x")
-
-    tk.Button(btn_frame, text="Open in Browser",
-              command=lambda: webbrowser.open(f"http://localhost:{port}/audit_gui.html"),
-              bg="#4f8ef7", fg="white", font=("SF Pro Text", 10),
-              relief="flat", padx=10, pady=4, cursor="hand2", bd=0
-              ).pack(side="left", padx=(0, 8))
-
-    tk.Button(btn_frame, text="Quit",
-              command=root.destroy,
-              bg="#2a2f42", fg="#e8eaf2", font=("SF Pro Text", 10),
-              relief="flat", padx=10, pady=4, cursor="hand2", bd=0
-              ).pack(side="left")
-
-    root.protocol("WM_DELETE_WINDOW", root.destroy)
-    root.mainloop()
+    btn.bind("<Button-1>", _invoke)
+    btn.bind("<Return>", _invoke)
+    btn.bind("<space>", _invoke)
+    btn.bind("<Enter>", lambda e: btn.configure(bg=hover_bg))
+    btn.bind("<Leave>", lambda e: btn.configure(bg=bg))
+    return btn
 
 
 # ── Server bootstrap ──────────────────────────────────────────────────────────
@@ -296,20 +280,17 @@ def launch():
             if root_ref[0]:
                 root_ref[0].after(200, _poll_picker)
 
-        # Patch run_menubar_window to also start the picker poll
-        import tkinter as tk
-
         def _run_with_picker(port):
             root = tk.Tk()
             root_ref[0] = root
             root.title("Accessibility Auditor")
-            root.geometry("280x110")
+            root.geometry("300x120")
             root.resizable(False, False)
             root.configure(bg="#161920")
 
             root.update_idletasks()
-            x = root.winfo_screenwidth() - 300
-            root.geometry(f"280x110+{x}+40")
+            x = root.winfo_screenwidth() - 320
+            root.geometry(f"300x120+{x}+40")
             root.lift()
 
             tk.Label(root, text="◉  Accessibility Auditor running",
@@ -322,19 +303,14 @@ def launch():
             btn_frame = tk.Frame(root, bg="#161920")
             btn_frame.pack(pady=10, padx=16, fill="x")
 
-            tk.Button(btn_frame, text="Open in Browser",
-                      command=lambda: webbrowser.open(f"http://localhost:{port}/audit_gui.html"),
-                      bg="#4f8ef7", fg="white", font=("SF Pro Text", 10),
-                      activebackground="#3a7ee6", activeforeground="white",
-                      relief="flat", padx=10, pady=4, cursor="hand2", bd=0
-                      ).pack(side="left", padx=(0, 8))
+            flat_button(btn_frame, "Open in Browser",
+                        lambda: webbrowser.open(f"http://localhost:{port}/audit_gui.html"),
+                        bg="#4f8ef7", fg="#ffffff", hover_bg="#3a7ee6"
+                        ).pack(side="left", padx=(0, 8))
 
-            tk.Button(btn_frame, text="Quit",
-                      command=root.destroy,
-                      bg="#2a2f42", fg="#e8eaf2", font=("SF Pro Text", 10),
-                      activebackground="#3a3f52", activeforeground="#e8eaf2",
-                      relief="flat", padx=10, pady=4, cursor="hand2", bd=0
-                      ).pack(side="left")
+            flat_button(btn_frame, "Quit", root.destroy,
+                        bg="#2a2f42", fg="#e8eaf2", hover_bg="#3a3f52"
+                        ).pack(side="left")
 
             root.protocol("WM_DELETE_WINDOW", root.destroy)
             root.after(200, _poll_picker)

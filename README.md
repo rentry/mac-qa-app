@@ -12,10 +12,27 @@ AccessibilityAuditor/
 ├── launcher.py               ← App entry point (PyInstaller target)
 ├── audit_server.py           ← Flask backend (audit logic)
 ├── audit_gui.html            ← Browser-based GUI frontend
+├── qa_checks.py              ← Links, SEO, content, anomaly checks
+├── page_auditor.py           ← Playwright + axe-core page audits
+├── issue_grouping.py         ← Groups issues repeated across pages
 ├── setup_checker.py          ← First-run dependency installer
 ├── AccessibilityAuditor.spec ← PyInstaller build config
 ├── build_mac.sh              ← One-command build script
 └── README.md                 ← This file
+```
+
+---
+
+## Version control
+
+`.gitignore` excludes PyInstaller output (`build/`, `dist/`), Python caches,
+virtualenvs, macOS metadata, and audit output (CSV files and `pa11y_reports/`,
+which can contain client data). If those were committed before, untrack them
+once with:
+
+```bash
+git rm -r --cached build dist __pycache__ .DS_Store 2>/dev/null
+git commit -m "Stop tracking build output"
 ```
 
 ---
@@ -71,16 +88,37 @@ opens instantly every time.
 
 ## Where output files go
 
-Audit results (CSV files and pa11y HTML reports) are saved to:
+Results are saved to the output folder chosen in the app (Desktop by default):
 
-```
-~/Library/Application Support/AccessibilityAuditor/
-```
+| File | What it's for |
+|---|---|
+| `accessibility_audit.csv` | **Start here.** Issues specific to each page. Issues repeated across many pages are removed. |
+| `accessibility_audit_repeated.csv` | One row per repeated issue, with its scope and every affected URL. |
+| `accessibility_audit_all.csv` | Every finding on every page, with `scope`, `group_id`, and `pages_affected` columns for filtering. |
+| `pa11y_reports/` | Per-page axe-core HTML reports. |
 
-You can open this folder in Finder with:
-```
-open ~/Library/Application\ Support/AccessibilityAuditor/
-```
+### How repeated issues are grouped
+
+An issue counts as "repeated" when the same thing (same axe rule on the same
+element markup, same broken link target, same placeholder phrase, and so on) is
+found on at least N pages. N defaults to 3 and can be changed in the app.
+
+- **site-wide**: on 80%+ of pages, usually the global header, footer, or layout
+- **section**: every affected page is under one URL section (e.g. `/events/`), usually that section's template
+- **repeated**: on several pages that don't share a section
+
+Duplicate titles and meta descriptions are always grouped, even across 2 pages.
+
+### Error pages and link checks
+
+- Pages that return 4xx/5xx (or look like a "Page not found" page served with a
+  200) are not audited for SEO, content, or accessibility. The error is reported
+  on the pages that link to them, or on the page itself if nothing links to it
+  (e.g. a stale sitemap entry).
+- Each unique link is checked once per audit. HEAD failures are retried with GET.
+- External links that still fail are rechecked in a real browser. If the browser
+  loads them, the finding is dropped. If the site also blocks the browser (common
+  with LinkedIn, Instagram, and X), the finding becomes a "could not verify" notice.
 
 ---
 

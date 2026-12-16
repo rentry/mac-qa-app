@@ -201,7 +201,7 @@ def install_npm_packages() -> bool:
             "Please quit and relaunch the app to try again."
         ))
         return False
-    for pkg, progress, label in [("pa11y", 48, "pa11y"), ("lighthouse", 58, "Lighthouse")]:
+    for pkg, progress, label in [("pa11y", 46, "pa11y"), ("axe-core", 52, "axe-core"), ("lighthouse", 58, "Lighthouse")]:
         if _which(pkg):
             _report(f"{label} already installed, skipping.", progress)
             continue
