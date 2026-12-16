@@ -190,6 +190,8 @@ def check_broken_links(url: str, soup, base_url: str,
         is_internal = parsed.netloc.lower().removeprefix("www.") == base_host
         if not is_internal and not check_external:
             continue
+        if audit_auth.is_unsafe_when_logged_in(norm):
+            continue  # requesting a logout/admin link would end the session
         if is_internal and visited_urls:
             key = canon(norm) if canon else norm
             if key in visited_urls or norm in visited_urls:

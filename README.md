@@ -23,6 +23,39 @@ AccessibilityAuditor/
 
 ---
 
+## Staging sites and logins
+
+Open **Site access** in the app. Pick the option that matches how the site
+asks for a login:
+
+| What you see when you visit the site | Choose |
+|---|---|
+| The browser's own small username/password box (WP Engine, Kinsta, Pantheon, `.htpasswd`) | **Password pop-up**, then enter the username and password |
+| A login page on the site (WordPress, Modern Campus, SSO, two-factor) | **Log in with browser** |
+
+**Log in with browser** opens a separate Chromium window (not your everyday
+Chrome, so saved passwords won't autofill). Log in there, then click
+**I'm logged in** in the app. The session is kept in memory only, until the
+app quits, and is used only for that site. Use **Log in again** if it expires.
+If pages start redirecting to the login page mid-audit, the log says so and
+those pages are marked as errors.
+
+While logged in, the audit:
+
+- **Skips logout and admin URLs** (`/wp-admin`, `wp-login.php`, `logout`,
+  `sign-out`, `/admin/`, links with `?action=`). This stops it from logging
+  itself out or following admin links that trash or publish content.
+- **Skips Lighthouse.** Lighthouse can only send credentials to every request a
+  page makes, including third-party fonts and analytics. Staging performance and
+  SEO scores aren't meaningful anyway.
+- **Sends credentials only to the audited site,** never to external links or
+  other hosts.
+
+Use a non-admin account if you can. Admin toolbars and edit controls otherwise
+show up on every page and get audited as site-wide issues.
+
+---
+
 ## Sites behind Cloudflare or another firewall
 
 Firewalls often block automated audits. You'll see a log warning that the

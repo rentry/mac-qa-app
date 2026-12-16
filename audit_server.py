@@ -40,6 +40,7 @@ except ImportError:
 
 import issue_grouping as _grouping
 import audit_auth
+import login_window
 
 try:
     import page_auditor as _pa_mod
@@ -225,7 +226,8 @@ def should_skip(url: str) -> bool:
     if p.scheme in ("tel", "mailto", "javascript"):
         return True
     _, ext = os.path.splitext(p.path.lower())
-    return ext in SKIP_EXTENSIONS
+    # Logged-in audits must never visit logout or admin URLs.
+    return ext in SKIP_EXTENSIONS or audit_auth.is_unsafe_when_logged_in(url)
 
 
 def looks_like_xml(text: str, ct: str | None) -> bool:
@@ -432,7 +434,8 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
         # A normal browser user agent. Headless Chromium's default UA contains
         # "HeadlessChrome", which many firewalls (Cloudflare, Akamai, etc.)
         # answer with a block or challenge page that has no links.
-        context = await browser.new_context(user_agent=BROWSER_UA, locale="en-US")
+        context = await browser.new_context(user_agent=BROWSER_UA, locale="en-US",
+                                            **audit_auth.context_options())
         await audit_auth.install(context)
         page = await context.new_page()
 
@@ -478,6 +481,11 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                 # Resolve relative links against where the page actually ended
                 # up, not the URL requested (they differ after a redirect).
                 here = page.url
+                if audit_auth.looks_like_login_redirect(url, here):
+                    _log(f"WARNING: {url} redirected to a login page ({here}) — "
+                         f"the saved login may have expired or this page needs "
+                         f"a different account")
+                    continue
                 new_links = set()
                 for href in hrefs or []:
                     if not href or href.startswith(("javascript:", "data:", "#")):
@@ -489,7 +497,17 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                             _link_graph.setdefault(abs_url, set()).add(url)
                 to_visit.extend(new_links - visited)
 
-                if url == home and not new_links:
+                if url == home and not audit_auth.logged_in() and \
+                        audit_auth.is_login_page(here) and not audit_auth.is_login_page(url):
+                    _log(f"WARNING: the homepage redirected to a login page ({here}). "
+                         f"Open 'Site access' in the app and choose 'Log in with "
+                         f"browser'. Without a login, only public pages are audited.")
+                elif url == home and not new_links and resp and resp.status == 401:
+                    _log("WARNING: the homepage asks for a username and password "
+                         "(HTTP 401). Open 'Site access' in the app and choose "
+                         "'Password pop-up'" + (" — the password entered was "
+                         "not accepted" if audit_auth.logged_in() else "") + ".")
+                elif url == home and not new_links:
                     status = resp.status if resp else "no response"
                     title = (await page.title())[:80]
                     _log(f"WARNING: the homepage returned HTTP {status} "
@@ -541,6 +559,8 @@ async def run_cmd(cmd: list[str], timeout: int, retries: int = 3):
 
 
 async def run_lighthouse(url: str):
+    if not audit_auth.lighthouse_allowed():
+        return {}
     stdout, _, rc = await run_cmd(
         [_LIGHTHOUSE, url, "--quiet", "--chrome-flags=--headless",
          "--output=json", "--output-path=stdout", *audit_auth.lighthouse_flag()],
@@ -684,7 +704,9 @@ async def audit_all_async(urls: list[str], concurrency: int,
             # error template. Auditing it produced "duplicate title: Page not
             # found", thin content, etc. on top of the real problem.
             is_error, reason = (False, "")
-            if QA_AVAILABLE and use_page_auditor:
+            if use_page_auditor and audit_auth.looks_like_login_redirect(url, final_url):
+                is_error, reason = True, "Redirected to login (session expired?)"
+            elif QA_AVAILABLE and use_page_auditor:
                 is_error, reason = _qa.detect_error_page(status_code, title, soup)
             if is_error:
                 error_pages[url] = reason
@@ -957,8 +979,8 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
             ] if on) or "no tools"
             _log(f"Starting{'  dry run' if dry_run else ' audit'} of {base_url} "
                  f"(max {limit_label} pages, concurrency {concurrency}, tools: {tools_label}){mode_label}")
-            if audit_auth.enabled():
-                _log(audit_auth.describe())
+            for line in audit_auth.describe():
+                _log(line)
             if rate_limit_delay > 0 and not dry_run:
                 _log(f"Rate limit delay: {rate_limit_delay}s between audits")
 
@@ -1062,8 +1084,11 @@ def start_audit():
         slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
         group_min_pages       = max(2, int(body.get("group_min_pages") or 3))
         # Optional firewall token. Kept in memory for this audit only.
-        audit_auth.configure(body.get("auth_header_name", ""),
-                             body.get("auth_header_value", ""), base_url)
+        audit_auth.configure(base_url,
+                             header_name=body.get("auth_header_name", ""),
+                             header_value=body.get("auth_header_value", ""),
+                             username=body.get("auth_username", ""),
+                             password=body.get("auth_password", ""))
 
         _audit_state["running"] = True
         t = threading.Thread(
@@ -1079,6 +1104,40 @@ def start_audit():
 
     return jsonify({"status": "started"})
 
+
+
+# ── Browser login window ─────────────────────────────────────────────────────
+
+@app.route("/api/login/open", methods=["POST"])
+def login_open():
+    url = ((request.get_json(force=True) or {}).get("url") or "").strip()
+    if not url:
+        return jsonify({"error": "Enter the site URL first"}), 400
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    if _audit_state["running"]:
+        return jsonify({"error": "Wait for the current audit to finish"}), 409
+    return jsonify(login_window.open_window(url))
+
+
+@app.route("/api/login/finish", methods=["POST"])
+def login_finish():
+    return jsonify(login_window.finish())
+
+
+@app.route("/api/login/cancel", methods=["POST"])
+def login_cancel():
+    return jsonify(login_window.cancel())
+
+
+@app.route("/api/login/forget", methods=["POST"])
+def login_forget():
+    return jsonify(login_window.forget())
+
+
+@app.route("/api/login/status")
+def login_status():
+    return jsonify(login_window.status())
 
 
 @app.route("/api/browse-folder", methods=["POST"])

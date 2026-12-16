@@ -177,7 +177,8 @@ async def audit_page(
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/122.0.0.0 Safari/537.36"
-            )
+            ),
+            **audit_auth.context_options(),
         )
         await audit_auth.install(context)
         page = await context.new_page()

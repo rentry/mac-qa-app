@@ -94,7 +94,7 @@
     margin-bottom: .35rem;
   }
 
-  input[type=text], input[type=number] {
+  input[type=text], input[type=number], input[type=password] {
     width: 100%;
     background: var(--surface2);
     border: 1px solid var(--border);
@@ -382,6 +382,18 @@
   .auth-box summary { cursor: pointer; font-size: .8rem; color: var(--text); width: fit-content; }
   .auth-box summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .auth-box[open] summary { margin-bottom: .5rem; }
+  .auth-group { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .8rem .8rem; margin-top: .6rem; }
+  .auth-group legend { font-size: .7rem; font-weight: 600; text-transform: uppercase;
+                       letter-spacing: .06em; color: var(--muted); padding: 0 .3rem; }
+  .auth-radio { display: flex; align-items: center; gap: .45rem; font-size: .8rem;
+                color: var(--text); text-transform: none; letter-spacing: 0; margin: .25rem 0; }
+  .auth-pane { margin-top: .6rem; }
+  .auth-pane[hidden], .login-actions [hidden] { display: none; }
+  .login-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .login-actions .btn-secondary { font-size: .78rem; padding: .4rem .7rem; }
+  .login-status { font-size: .75rem; color: var(--muted); margin-top: .5rem; line-height: 1.5; }
+  .login-status.ok { color: var(--success, #3ecf8e); }
+  .login-status.bad { color: var(--danger); }
   .auth-note { font-size: .72rem; color: var(--muted); line-height: 1.5; margin-bottom: .6rem; }
   .auth-remember { display: flex; align-items: center; gap: .4rem; font-size: .75rem;
                    color: var(--muted); margin-top: .6rem; text-transform: none; letter-spacing: 0; }
@@ -653,7 +665,7 @@
           <label class="check-item">
             <input type="checkbox" id="use-content-quality" class="chk" />
             <span class="check-body">
-              <span class="check-name">Content quality</span>
+              <span class="check-name">Readability</span>
               <span class="check-desc">Reading grade level &amp; thin content
                 (&lt;<input type="number" id="thin-threshold" value="50" min="1" max="500"
                   class="threshold-input" onclick="event.stopPropagation()" /> words)
@@ -664,7 +676,7 @@
           <label class="check-item">
             <input type="checkbox" id="use-anomalies" class="chk" />
             <span class="check-body">
-              <span class="check-name">Anomalies</span>
+              <span class="check-name">Content flags</span>
               <span class="check-desc">Placeholder copy, missing alt text, mixed content</span>
             </span>
           </label>
@@ -684,19 +696,49 @@
       </div>
 
       <details class="field auth-box" id="auth-box">
-        <summary>Firewall access (optional)</summary>
-        <p class="auth-note">
-          For sites behind Cloudflare or another firewall that blocks audits.
-          The site's admin adds a rule allowing requests with this header;
-          the app sends it only to the audited site.
-        </p>
-        <label for="auth-name">Header name</label>
-        <input type="text" id="auth-name" value="X-Audit-Token" autocomplete="off" spellcheck="false" />
-        <label for="auth-value" style="margin-top:.6rem">Secret value</label>
-        <input type="password" id="auth-value" autocomplete="off" spellcheck="false" />
-        <label class="auth-remember">
-          <input type="checkbox" id="auth-remember" /> Remember on this Mac
-        </label>
+        <summary>Site access (optional)</summary>
+
+        <fieldset class="auth-group">
+          <legend>Login</legend>
+          <label class="auth-radio"><input type="radio" name="login-mode" value="none" checked /> None (public site)</label>
+          <label class="auth-radio"><input type="radio" name="login-mode" value="basic" /> Password pop-up</label>
+          <label class="auth-radio"><input type="radio" name="login-mode" value="browser" /> Log in with browser</label>
+
+          <div class="auth-pane" data-mode="basic" hidden>
+            <p class="auth-note">For staging sites where the browser shows its own
+              username/password box (WP Engine, Kinsta, Pantheon, .htpasswd).</p>
+            <label for="basic-user">Username</label>
+            <input type="text" id="basic-user" autocomplete="off" spellcheck="false" />
+            <label for="basic-pass" style="margin-top:.6rem">Password</label>
+            <input type="password" id="basic-pass" autocomplete="off" />
+          </div>
+
+          <div class="auth-pane" data-mode="browser" hidden>
+            <p class="auth-note">For sites with a login page (WordPress, Modern Campus,
+              SSO). A browser window opens; log in there, then come back and click
+              “I’m logged in”. Use a non-admin account if you can.</p>
+            <div class="login-actions">
+              <button type="button" class="btn-secondary" id="login-open">Open login window</button>
+              <button type="button" class="btn-secondary" id="login-done" hidden>I’m logged in</button>
+              <button type="button" class="btn-secondary" id="login-cancel" hidden>Cancel</button>
+              <button type="button" class="btn-secondary" id="login-forget" hidden>Forget login</button>
+            </div>
+            <p class="login-status" id="login-status" role="status" aria-live="polite"></p>
+          </div>
+        </fieldset>
+
+        <fieldset class="auth-group">
+          <legend>Firewall header</legend>
+          <p class="auth-note">Only for sites whose firewall (e.g. Cloudflare) blocks
+            audits and has a rule allowing this header. See the README.</p>
+          <label for="auth-name">Header name</label>
+          <input type="text" id="auth-name" value="X-Audit-Token" autocomplete="off" spellcheck="false" />
+          <label for="auth-value" style="margin-top:.6rem">Secret value</label>
+          <input type="password" id="auth-value" autocomplete="off" spellcheck="false" />
+          <label class="auth-remember">
+            <input type="checkbox" id="auth-remember" /> Remember header on this Mac
+          </label>
+        </fieldset>
       </details>
 
       <div class="field">
@@ -1474,8 +1516,62 @@ function authFields() {
     if (remember && name && value) localStorage.setItem(AUTH_KEY, JSON.stringify({ name, value }));
     else localStorage.removeItem(AUTH_KEY);
   } catch (e) { /* storage unavailable — fine, nothing is remembered */ }
-  return value ? { auth_header_name: name, auth_header_value: value } : {};
+  const out = value ? { auth_header_name: name, auth_header_value: value } : {};
+  if (loginMode() === 'basic') {
+    out.auth_username = document.getElementById('basic-user').value;
+    out.auth_password = document.getElementById('basic-pass').value;
+  }
+  return out;
 }
+
+// ── Site login ────────────────────────────────────────────────────────────────
+function loginMode() {
+  return (document.querySelector('input[name="login-mode"]:checked') || {}).value || 'none';
+}
+
+document.querySelectorAll('input[name="login-mode"]').forEach(r =>
+  r.addEventListener('change', () => {
+    document.querySelectorAll('.auth-pane').forEach(p => p.hidden = p.dataset.mode !== loginMode());
+    if (loginMode() === 'browser') refreshLogin();
+  }));
+
+let loginPoll = null;
+
+function renderLogin(st) {
+  const open = st.status === 'open' || st.status === 'saving';
+  const saved = st.session && st.session.active;
+  document.getElementById('login-open').hidden = open;
+  document.getElementById('login-open').textContent = saved ? 'Log in again' : 'Open login window';
+  document.getElementById('login-done').hidden = !open;
+  document.getElementById('login-cancel').hidden = !open;
+  document.getElementById('login-forget').hidden = open || !saved;
+  const el = document.getElementById('login-status');
+  el.className = 'login-status' + (st.status === 'error' ? ' bad' : saved && !open ? ' ok' : '');
+  el.textContent = st.error || st.message ||
+    (saved ? `Logged in to ${st.session.site} (${st.session.cookies} cookies).` : 'Not logged in.');
+  if (open && !loginPoll) loginPoll = setInterval(refreshLogin, 1500);
+  if (!open && loginPoll) { clearInterval(loginPoll); loginPoll = null; }
+}
+
+async function loginCall(path, body) {
+  try {
+    const r = await fetch(`${API}/login/${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    renderLogin(await r.json());
+  } catch (e) {
+    renderLogin({ status: 'error', message: 'Could not reach the audit server.' });
+  }
+}
+const refreshLogin = () => loginCall('status');
+
+document.getElementById('login-open').addEventListener('click', () =>
+  loginCall('open', { url: document.getElementById('url-input').value.trim() }));
+document.getElementById('login-done').addEventListener('click', () => loginCall('finish', {}));
+document.getElementById('login-cancel').addEventListener('click', () => loginCall('cancel', {}));
+document.getElementById('login-forget').addEventListener('click', () => loginCall('forget', {}));
 
 (function restoreAuth() {
   try {
