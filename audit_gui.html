@@ -277,7 +277,7 @@
   .chip.warning-chip[aria-pressed="true"] { background: var(--warn);   border-color: var(--warn);   color: #111; }
   .chip.notice-chip[aria-pressed="true"]  { background: #9ba5c9;       border-color: #9ba5c9;       color: #111; }
   .chip.zero { border-style: dashed; background: transparent; }
-  .chip[hidden] { display: none; }
+  .chip[hidden], .filter-group[hidden] { display: none; }
 
   .filter-help { font-size: .75rem; color: var(--muted); }
   .filter-help summary { cursor: pointer; width: fit-content; }
@@ -379,6 +379,18 @@
   .message-cell a { word-break: break-all; }
 
   /* ── View tabs ── */
+  .check-item.sub-setting { display: block; padding-left: 2.1rem; }
+  .sub-label { display: block; font-size: .72rem; color: var(--muted); margin-bottom: .3rem;
+               text-transform: none; letter-spacing: 0; }
+  #wcag-standard {
+    width: 100%; background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: .4rem .5rem;
+    font: inherit; font-size: .8rem;
+  }
+  #wcag-standard:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .wcag-tag { display: block; font-size: .72rem; color: var(--muted); margin-top: .25rem; }
+  .wcag-tag.bp { color: #9ba5c9; }
+
   .auth-box summary { cursor: pointer; font-size: .8rem; color: var(--text); width: fit-content; }
   .auth-box summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .auth-box[open] summary { margin-bottom: .5rem; }
@@ -634,9 +646,22 @@
             <input type="checkbox" id="use-axe" checked class="chk" />
             <span class="check-body">
               <span class="check-name">Accessibility issues</span>
-              <span class="check-desc">Detailed WCAG violations via axe-core</span>
+              <span class="check-desc">WCAG failures via axe-core</span>
             </span>
           </label>
+          <div class="check-item sub-setting">
+            <label for="wcag-standard" class="sub-label">Standard</label>
+            <select id="wcag-standard">
+              <option value="wcag21aa" selected>WCAG 2.1 AA (ADA Title II)</option>
+              <option value="wcag22aa">WCAG 2.2 AA</option>
+              <option value="wcag20aa">WCAG 2.0 AA (Section 508)</option>
+              <option value="wcag21a">WCAG 2.1 A</option>
+            </select>
+            <label class="auth-remember" style="margin-top:.45rem">
+              <input type="checkbox" id="best-practices" checked />
+              Also report best practices (beyond WCAG)
+            </label>
+          </div>
 
           <label class="check-item">
             <input type="checkbox" id="use-broken-links" class="chk" />
@@ -904,6 +929,13 @@
           <button type="button" class="chip notice-chip" data-group="sev" data-value="notice" title="Worth a look or needs a manual check">Notices<span class="n"></span></button>
           <button type="button" class="chip" data-group="sev" data-value="none" title="Pages with no issues of their own (they may still have repeated issues)">Pages with no issues<span class="n"></span></button>
         </div>
+        <div class="filter-group" role="group" aria-labelledby="fg-req" id="req-group">
+          <span class="group-label" id="fg-req">WCAG</span>
+          <button type="button" class="chip" data-group="req" data-value="all" aria-pressed="true">All<span class="n"></span></button>
+          <button type="button" class="chip" data-group="req" data-value="wcag" title="Fails a success criterion of the chosen WCAG standard">WCAG failures<span class="n"></span></button>
+          <button type="button" class="chip" data-group="req" data-value="review" title="axe-core couldn't decide automatically; check by hand">Needs review<span class="n"></span></button>
+          <button type="button" class="chip" data-group="req" data-value="best-practice" title="Recommended, but not required by WCAG">Best practices<span class="n"></span></button>
+        </div>
         <details class="filter-help">
           <summary>What do these mean?</summary>
           <div class="help-grid">
@@ -911,11 +943,13 @@
               <h3>Severity (applies to every check)</h3>
               <dl>
                 <dt>Errors: fix before launch</dt>
-                <dd>Broken links and pages, missing title or H1, empty pages, placeholder copy, and critical or serious accessibility violations.</dd>
+                <dd>Broken links and pages, missing title or H1, empty pages, placeholder copy, insecure scripts or forms, and critical or serious WCAG failures.</dd>
                 <dt>Warnings: likely problem, review and fix</dt>
-                <dd>Moderate accessibility violations, images missing alt, links with no text, thin content, title length, missing meta description.</dd>
+                <dd>Moderate WCAG failures, best-practice issues, images missing alt, links with no text, insecure images, thin content, title length, missing meta description.</dd>
                 <dt>Notices: worth a look</dt>
                 <dd>Minor accessibility issues, items axe-core couldn't decide on (check by hand), reading level, canonical and Open Graph tags, slow pages, links a site blocked us from checking.</dd>
+                <dt>WCAG row (accessibility only)</dt>
+                <dd><b>WCAG failures</b> fail a success criterion of the standard chosen in settings (WCAG 2.1 AA by default, the ADA Title II standard). <b>Needs review</b> items need a person to check. <b>Best practices</b> are recommended but not required, and are never counted as Errors.</dd>
               </dl>
             </div>
             <div>
@@ -981,6 +1015,7 @@ let filtered   = [];
 let sortKey    = 'url';
 let sortAsc    = true;
 let filterCheck = 'all';
+let filterReq   = 'all';
 let filterSev   = 'all';
 let searchQ    = '';
 let page       = 1;
@@ -1044,6 +1079,8 @@ async function startAudit() {
     group_min_pages:      Math.max(2, +document.getElementById('group-min').value || 3),
     ...authFields(),
     force_reaudit:        document.getElementById('force-reaudit').checked,
+    wcag_standard:        document.getElementById('wcag-standard').value,
+    best_practices:       document.getElementById('best-practices').checked,
   };
 
   const r = await fetch(`${API}/start`, {
@@ -1229,41 +1266,47 @@ function setScoreCard(valId, cardId, val, suffix) {
 document.addEventListener('click', e => {
   const chip = e.target.closest('.chip[data-group]');
   if (!chip) return;
-  if (chip.dataset.group === 'check') filterCheck = chip.dataset.value;
-  else filterSev = chip.dataset.value;
-  // "Pages with no issues" ignores the check filter, and vice versa
-  if (filterSev === 'none' && chip.dataset.group === 'check' && filterCheck !== 'all') filterSev = 'all';
-  if (filterSev === 'none' && chip.dataset.group === 'sev') filterCheck = 'all';
+  const g = chip.dataset.group, v = chip.dataset.value;
+  if (g === 'check') filterCheck = v;
+  else if (g === 'sev') filterSev = v;
+  else filterReq = v;
+  // The WCAG row only applies to accessibility findings
+  if (g === 'req' && v !== 'all') filterCheck = 'axe';
+  if (g === 'check' && v !== 'axe' && v !== 'all') filterReq = 'all';
+  // "Pages with no issues" ignores the other filters, and vice versa
+  if (filterSev === 'none' && g !== 'sev') filterSev = 'all';
+  if (filterSev === 'none' && g === 'sev') { filterCheck = 'all'; filterReq = 'all'; }
   page = 1;
   applyFilters();
 });
 
 function syncChips() {
-  document.querySelectorAll('.chip[data-group]').forEach(c => {
-    const cur = c.dataset.group === 'check' ? filterCheck : filterSev;
-    c.setAttribute('aria-pressed', c.dataset.value === cur ? 'true' : 'false');
-  });
+  const cur = { check: filterCheck, sev: filterSev, req: filterReq };
+  document.querySelectorAll('.chip[data-group]').forEach(c =>
+    c.setAttribute('aria-pressed', c.dataset.value === cur[c.dataset.group] ? 'true' : 'false'));
   // No-issue pages only exist per page, not as a repeated issue
   const noneChip = document.querySelector('.chip[data-value="none"]');
   noneChip.hidden = view === 'repeated';
   if (view === 'repeated' && filterSev === 'none') filterSev = 'all';
+  // Only show the WCAG row when accessibility findings are in view
+  document.getElementById('req-group').hidden = !(filterCheck === 'all' || filterCheck === 'axe');
 }
 
-// Counts on each chip reflect the other group's filter, the view, and search,
+// Counts on each chip reflect the other groups' filters, the view, and search,
 // so they always answer "how many would I see if I clicked this?"
 function updateChipCounts(base) {
   const issues = base.filter(r => r.issue_type && r.issue_type !== 'none');
   document.querySelectorAll('.chip[data-group]').forEach(c => {
-    const v = c.dataset.value;
+    const g = c.dataset.group, v = c.dataset.value;
     let n;
-    if (c.dataset.group === 'check') {
-      const pool = issues.filter(r => filterSev === 'all' || filterSev === 'none' || r.issue_type === filterSev);
-      n = v === 'all' ? pool.length : pool.filter(r => r.source === v).length;
-    } else if (v === 'none') {
+    if (g === 'sev' && v === 'none') {
       n = view === 'repeated' ? 0 : noIssuePages(base).length;
     } else {
-      const pool = issues.filter(r => filterCheck === 'all' || r.source === filterCheck);
-      n = v === 'all' ? pool.length : pool.filter(r => r.issue_type === v).length;
+      const pool = issues.filter(r => matchesFilters(r, g) && (g === 'sev' || filterSev !== 'none'));
+      const field = { check: 'source', sev: 'issue_type' }[g];
+      n = v === 'all' ? pool.length
+        : g === 'req' ? pool.filter(r => r.source === 'axe' && r.axe_kind === v).length
+        : pool.filter(r => r[field] === v).length;
     }
     c.querySelector('.n').textContent = allResults.length ? n : '';
     c.classList.toggle('zero', allResults.length > 0 && n === 0 && v !== 'all');
@@ -1312,9 +1355,10 @@ function setView(v) {
   applyFilters();
 }
 
-function matchesFilters(r) {
-  if (filterCheck !== 'all' && r.source !== filterCheck) return false;
-  if (filterSev !== 'all' && r.issue_type !== filterSev) return false;
+function matchesFilters(r, skip) {
+  if (skip !== 'check' && filterCheck !== 'all' && r.source !== filterCheck) return false;
+  if (skip !== 'sev' && filterSev !== 'all' && r.issue_type !== filterSev) return false;
+  if (skip !== 'req' && filterReq !== 'all' && !(r.source === 'axe' && r.axe_kind === filterReq)) return false;
   return true;
 }
 
@@ -1322,11 +1366,13 @@ function applyFilters() {
   syncChips();
   const searchOk = r => !searchQ ||
     r.url.toLowerCase().includes(searchQ) ||
-    (r.issue_message || '').toLowerCase().includes(searchQ);
+    (r.issue_message || '').toLowerCase().includes(searchQ) ||
+    (r.wcag || '').toLowerCase().includes(searchQ);
   const viewRows = allResults.filter(r => !(view === 'page' && r.group_id) && searchOk(r));
   if (view === 'repeated') {
     const g2 = allGroups.filter(g => !searchQ ||
       g.issue_message.toLowerCase().includes(searchQ) ||
+      (g.wcag || '').toLowerCase().includes(searchQ) ||
       g.affected_urls.some(u => u.toLowerCase().includes(searchQ)));
     updateChipCounts(g2.map(g => ({ ...g, url: g.example_url })));
   } else {
@@ -1439,7 +1485,7 @@ function renderTable() {
         <td class="score-cell">${g.pages_affected}<div class="scope-label">${g.pct_of_pages}%</div></td>
         <td>${sourceBadge(g.source)}</td>
         <td>${typeBadge(g.issue_type)}</td>
-        <td class="message-cell">${linkify(g.issue_message)}${g.issue_selector ? `<div class="scope-label">${escHtml(g.issue_selector)}</div>` : ''}<div class="scope-label">${escHtml(g.scope_label)}</div></td>
+        <td class="message-cell">${linkify(g.issue_message)}${g.wcag ? `<span class="wcag-tag${g.axe_kind === 'best-practice' ? ' bp' : ''}">${g.axe_kind === 'review' ? 'Needs review · ' : ''}${escHtml(g.wcag)}</span>` : ''}${g.issue_selector ? `<div class="scope-label">${escHtml(g.issue_selector)}</div>` : ''}<div class="scope-label">${escHtml(g.scope_label)}</div></td>
         <td class="pages-cell">
           <details>
             <summary>${g.pages_affected} page${g.pages_affected === 1 ? '' : 's'}</summary>
@@ -1461,7 +1507,7 @@ function renderTable() {
       <td class="score-cell ${scoreClass(r.best_practices)}">${fmtScore(r.best_practices)}</td>
       <td class="score-cell ${r.reading_grade ? (r.reading_grade > 14 ? 'sc-bad' : r.reading_grade > 10 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.reading_grade || '&#8212;'}</td>
       <td class="score-cell ${r.response_time_ms ? (r.response_time_ms > 3000 ? 'sc-bad' : r.response_time_ms > 1500 ? 'sc-mid' : 'sc-good') : 'sc-na'}">${r.response_time_ms ? r.response_time_ms+'ms' : '&#8212;'}</td>
-      <td class="message-cell">${linkify(r.issue_message || '')}${r.group_id ? `<span class="rep-tag" title="${escHtml(r.scope_label)}">${scopeBadge(r.scope)} ×${r.pages_affected}</span>` : ''}</td>
+      <td class="message-cell">${linkify(r.issue_message || '')}${r.wcag ? `<span class="wcag-tag${r.axe_kind === 'best-practice' ? ' bp' : ''}">${r.axe_kind === 'review' ? 'Needs review · ' : ''}${escHtml(r.wcag)}</span>` : ''}${r.group_id ? `<span class="rep-tag" title="${escHtml(r.scope_label)}">${scopeBadge(r.scope)} ×${r.pages_affected}</span>` : ''}</td>
     </tr>`).join('');
 }
 

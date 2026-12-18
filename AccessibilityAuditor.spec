@@ -21,6 +21,7 @@ datas = [
     ("audit_auth.py",             "."),
     ("login_window.py",           "."),
     ("audit_cache.py",            "."),
+    ("wcag.py",                   "."),
 ]
 
 hiddenimports = (

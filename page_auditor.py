@@ -18,6 +18,7 @@ import os
 import re
 
 import audit_auth
+import wcag
 import shutil
 import time
 from pathlib import Path
@@ -91,6 +92,11 @@ def _axe_to_issues(axe_results: dict) -> list[dict]:
     for violation in axe_results.get("violations", []):
         impact   = violation.get("impact", "minor")
         issue_type = impact_map.get(impact, "notice")
+        req = wcag.describe(violation.get("tags", []))
+        # Best practices go beyond WCAG, so they're never "Errors" — that
+        # level is kept for failures of the chosen WCAG standard.
+        if req["kind"] == "best-practice" and issue_type == "error":
+            issue_type = "warning"
         code     = violation.get("id", "")
         message  = violation.get("description", violation.get("help", ""))
         help_url = violation.get("helpUrl", "")
@@ -112,20 +118,31 @@ def _axe_to_issues(axe_results: dict) -> list[dict]:
                 "selector": selector,
                 "context":  context,
                 "html":     node_html,
+                "wcag":     req["label"],
+                "kind":     req["kind"],
             })
 
-    # Also surface incomplete/needs-review as notices
+    # Items axe couldn't decide automatically (e.g. contrast over a
+    # background image) — a person needs to check them.
     for item in axe_results.get("incomplete", []):
         code    = item.get("id", "")
+        req     = wcag.describe(item.get("tags", []))
         message = f"[Needs review] {item.get('help', '')}"
+        help_url = item.get("helpUrl", "")
+        if help_url:
+            message = f"{message} ({help_url})"
         for node in item.get("nodes", []):
+            node_html = (node.get("html") or "")[:300]
+            summary = node.get("failureSummary", "")
             issues.append({
                 "type":     "notice",
                 "code":     code,
                 "message":  message,
                 "selector": ", ".join(node.get("target", [])),
-                "context":  (node.get("html") or "")[:300],
-                "html":     (node.get("html") or "")[:300],
+                "context":  (summary + "\n" if summary else "") + "Element: " + node_html,
+                "html":     node_html,
+                "wcag":     req["label"],
+                "kind":     "review",
             })
 
     return issues
@@ -145,6 +162,7 @@ async def audit_page(
     browser,                    # Playwright Browser instance (shared)
     run_axe: bool = True,
     need_content: bool = False, # True if QA checks need HTML/soup
+    axe_tags: list | None = None,  # rule tags to run, from wcag.axe_tags()
 ) -> dict:
     """
     Audit a single page using a shared Playwright browser.
@@ -223,14 +241,18 @@ async def audit_page(
         if run_axe and axe_script:
             try:
                 await page.add_script_tag(content=axe_script)
-                axe_results = await page.evaluate("""async () => {
+                tags = axe_tags or wcag.axe_tags(wcag.DEFAULT_STANDARD, True)
+                axe_results = await page.evaluate("""async (tags) => {
                     return await axe.run(document, {
-                        runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','best-practice'] }
+                        runOnly: { type: 'tag', values: tags },
+                        resultTypes: ['violations', 'incomplete']
                     });
-                }""")
+                }""", tags)
                 result["issues"] = _axe_to_issues(axe_results)
             except Exception as e:
-                pass  # axe failure is non-fatal
+                # Non-fatal, but reported: a silent failure looks like a
+                # page with no accessibility issues.
+                result["axe_error"] = str(e).splitlines()[0][:200]
 
         # ── Extract HTML for QA checks ────────────────────────────────────────
         if need_content:

@@ -508,12 +508,22 @@ def check_anomalies(url: str, soup, html: str = "") -> list:
         findings.append(_finding("anomalies", "missing_alt_text",
             "warning", f"Image missing alt attribute: {src}", f"Image: {src}"))
 
-    # Mixed content
-    if url.startswith("https://") and html:
-        for m in dict.fromkeys(re.findall(r'(?:src|href|action)=["\']http://[^"\']+', html)):
-            findings.append(_finding("anomalies", "mixed_content",
-                "warning", f"Mixed content (HTTP resource on HTTPS page): {m.split('=', 1)[1].strip(chr(34)+chr(39))[:120]}",
-                f"Resource: {m[:120]}"))
+    # Mixed content: an HTTPS page that *loads* something over plain HTTP.
+    # Only resources the page pulls in count — an ordinary <a href="http://…">
+    # link to another site is navigation, not mixed content.
+    if url.startswith("https://"):
+        for res_url, what in _mixed_content(soup):
+            # Scripts, styles, frames and form posts are blocked or warned on
+            # by browsers (features break); images/media are upgraded or shown
+            # without the padlock.
+            active = what in ("script", "stylesheet", "iframe", "object", "form")
+            findings.append(_finding(
+                "anomalies",
+                "insecure_form" if what == "form" else "mixed_content",
+                "error" if active else "warning",
+                (f"Form submits over insecure HTTP: {res_url}" if what == "form"
+                 else f"Mixed content ({what} loaded over HTTP): {res_url}"),
+                f"{what}: {res_url}"))
 
     # Empty anchor text (no text, no image, no accessible name)
     seen_href = set()
@@ -528,6 +538,49 @@ def check_anomalies(url: str, soup, html: str = "") -> list:
             "warning", f"Link with no anchor text: {href}", f"Link: {href}"))
 
     return findings
+
+
+_CSS_URL = re.compile(r"url\(\s*['\"]?(http://[^'\")\s]+)", re.I)
+
+
+def _mixed_content(soup) -> list[tuple[str, str]]:
+    """(url, kind) for every resource a page loads over plain HTTP."""
+    found: dict = {}
+
+    def add(u, kind):
+        u = (u or "").strip()
+        if u.lower().startswith("http://") and u not in found:
+            found[u[:200]] = kind
+
+    for tag in soup.find_all("script", src=True):
+        add(tag["src"], "script")
+    for tag in soup.find_all("link", href=True):
+        rel = " ".join(tag.get("rel") or []).lower()
+        if "stylesheet" in rel:
+            add(tag["href"], "stylesheet")
+        elif any(r in rel for r in ("icon", "preload", "manifest", "modulepreload")):
+            add(tag["href"], "resource")
+    for tag in soup.find_all(["iframe", "frame", "embed"], src=True):
+        add(tag["src"], "iframe")
+    for tag in soup.find_all("object", data=True):
+        add(tag["data"], "object")
+    for tag in soup.find_all(["img", "audio", "video", "source", "track", "input"]):
+        add(tag.get("src"), "image" if tag.name in ("img", "input") else "media")
+        for part in (tag.get("srcset") or "").split(","):
+            add(part.strip().split(" ")[0], "image")
+    for tag in soup.find_all("video", poster=True):
+        add(tag["poster"], "image")
+    for tag in soup.find_all("form", action=True):
+        add(tag["action"], "form")
+    # Background images etc. in <style> blocks and style="" attributes
+    for tag in soup.find_all("style"):
+        for u in _CSS_URL.findall(tag.get_text() or ""):
+            add(u, "image")
+    for tag in soup.find_all(style=True):
+        for u in _CSS_URL.findall(tag["style"]):
+            add(u, "image")
+
+    return [(u, k) for u, k in found.items()]
 
 
 # ── Performance ────────────────────────────────────────────────────────────────

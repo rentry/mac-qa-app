@@ -42,6 +42,7 @@ import issue_grouping as _grouping
 import audit_auth
 import login_window
 import audit_cache
+import wcag
 
 try:
     import page_auditor as _pa_mod
@@ -477,17 +478,26 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
             _log("No sitemap URLs found — crawling links from the homepage")
 
         non_pages: set[str] = set()   # URLs that turned out to be files, not HTML
-        to_visit = list(sitemap_urls)
-        if home in to_visit:
-            to_visit.remove(home)
+        error_seen: set[str] = set()  # 4xx/5xx — still reported, but not counted
+        order: list[str] = []         # crawl order, so a page limit is repeatable
+
+        # Same order every run: homepage, then sitemap pages shallowest-first,
+        # then links in the order they appear on each page (breadth-first).
+        to_visit = sorted(sitemap_urls - {home},
+                          key=lambda u: (urlparse(u).path.rstrip("/").count("/"), u))
         to_visit.insert(0, home)
 
-        while to_visit and (unlimited or len(visited) < max_pages):
+        def _counted() -> int:
+            # Files and error pages don't use up the page limit.
+            return len(visited) - len(non_pages) - len(error_seen)
+
+        while to_visit and (unlimited or _counted() < max_pages):
             url = to_visit.pop(0)
             if url in visited or should_skip(url):
                 continue
             visited.add(url)
-            _log(f"Crawling ({len(visited)}/{limit_label}): {url}")
+            order.append(url)
+            _log(f"Crawling ({_counted()}/{limit_label}): {url}")
 
             try:
                 try:
@@ -524,16 +534,19 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                          f"the saved login may have expired or this page needs "
                          f"a different account")
                     continue
-                new_links = set()
+                if resp and resp.status >= 400:
+                    error_seen.add(url)
+                new_links = {}   # dict keeps the links in page order
                 for href in hrefs or []:
                     if not href or href.startswith(("javascript:", "data:", "#")):
                         continue
                     abs_url = canonicalize(urljoin(here, href))
                     if same_site(abs_url, abs_url, site_root) and not should_skip(abs_url):
-                        new_links.add(abs_url)
+                        new_links[abs_url] = None
                         if abs_url != url:
                             _link_graph.setdefault(abs_url, set()).add(url)
-                to_visit.extend(new_links - visited)
+                queued = set(to_visit)
+                to_visit.extend(u for u in new_links if u not in visited and u not in queued)
 
                 # Fingerprint the page so unchanged pages can reuse last run's
                 # audit. Let it finish loading first so the snapshot is stable.
@@ -570,10 +583,10 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
 
         await browser.close()
 
-    visited -= non_pages
+    pages = [u for u in order if u not in non_pages]
     extra = f" ({len(non_pages)} non-page file(s) skipped)" if non_pages else ""
-    _log(f"Crawl complete — {len(visited)} pages discovered{extra}")
-    return sorted(visited) if unlimited else sorted(visited)[:max_pages]
+    _log(f"Crawl complete — {len(pages)} pages discovered{extra}")
+    return pages
 
 
 async def run_cmd(cmd: list[str], timeout: int, retries: int = 3):
@@ -636,17 +649,18 @@ async def run_lighthouse(url: str):
 
 FIELDNAMES = [
     "url", "scope", "pages_affected", "group_id",
-    "source", "issue_type", "issue_code", "issue_message",
+    "source", "issue_type", "issue_code", "wcag", "issue_message",
     "issue_selector", "issue_context",
     "performance", "accessibility_score", "best_practices", "seo_score",
-    "response_time_ms", "word_count", "reading_grade", "axe_core_version",
+    "response_time_ms", "word_count", "reading_grade",
+    "wcag_standard", "axe_core_version",
 ]
 
 GROUP_FIELDNAMES = [
     "group_id", "scope", "scope_label", "pages_affected", "pct_of_pages",
-    "source", "issue_type", "issue_code", "issue_message",
+    "source", "issue_type", "issue_code", "wcag", "issue_message",
     "issue_selector", "issue_context", "example_url", "affected_urls",
-    "axe_core_version",
+    "wcag_standard", "axe_core_version",
 ]
 
 
@@ -680,7 +694,9 @@ async def audit_all_async(urls: list[str], concurrency: int,
                           use_seo: bool = False, use_content_quality: bool = False,
                           use_anomalies: bool = False, use_performance: bool = False,
                           thin_threshold: int = 50, slow_threshold_ms: int = 3000,
-                          group_min_pages: int = 3, force_reaudit: bool = False):
+                          group_min_pages: int = 3, force_reaudit: bool = False,
+                          wcag_standard: str = wcag.DEFAULT_STANDARD,
+                          best_practices: bool = True):
 
     semaphore = asyncio.Semaphore(concurrency)
     # Lighthouse still needs its own Chrome; limit to 2 simultaneous
@@ -705,11 +721,14 @@ async def audit_all_async(urls: list[str], concurrency: int,
     browser_pool = _pa_mod.BrowserPool() if use_page_auditor else None
 
     # Recorded on every CSV row so results can be traced to the rule set used.
+    axe_tags = wcag.axe_tags(wcag_standard, best_practices)
+    standard_label = wcag.label(wcag_standard) + (" + best practices" if best_practices else "")
     axe_ver = ""
     if use_axe:
         if PAGE_AUDITOR_AVAILABLE and _pa_mod._get_axe_script():
             axe_ver = _pa_mod.axe_version() or "unknown"
-            _log(f"Accessibility engine: axe-core {axe_ver}")
+            _log(f"Accessibility engine: axe-core {axe_ver}, checking "
+                 f"{standard_label}")
         else:
             # Without this, a missing axe-core looked like a perfectly
             # accessible site: zero issues, no error.
@@ -722,7 +741,8 @@ async def audit_all_async(urls: list[str], concurrency: int,
         base_url,
         audit_cache.settings_key(
             lighthouse=use_lighthouse and audit_auth.lighthouse_allowed(),
-            axe=use_axe, axe_version=axe_ver, links=use_broken_links,
+            axe=use_axe, axe_version=axe_ver, axe_tags=axe_tags,
+            links=use_broken_links,
             seo=use_seo, content=use_content_quality, anomalies=use_anomalies,
             performance=use_performance, thin=thin_threshold,
             slow=slow_threshold_ms, logged_in=audit_auth.logged_in(),
@@ -776,7 +796,10 @@ async def audit_all_async(urls: list[str], concurrency: int,
                     browser=browser,
                     run_axe=use_axe,
                     need_content=(need_content or use_performance),
+                    axe_tags=axe_tags,
                 )
+                if page_result.get("axe_error"):
+                    _log(f"  ↳ axe-core failed on {url}: {page_result['axe_error']}")
                 if use_axe:
                     issues = page_result["issues"]
                 soup          = page_result["soup"]
@@ -928,6 +951,8 @@ async def audit_all_async(urls: list[str], concurrency: int,
                 "issue_message":  issue.get("message", ""),
                 "issue_selector": issue.get("selector", ""),
                 "issue_context":  issue.get("context", ""),
+                "wcag":           issue.get("wcag", ""),
+                "axe_kind":       issue.get("kind", ""),
                 "_html":          issue.get("html", "")})
         for f in p["findings"]:
             rows.append({**base_row,
@@ -942,10 +967,9 @@ async def audit_all_async(urls: list[str], concurrency: int,
     # ── Group repeated issues ────────────────────────────────────────────────
     total_pages = len([u for u in pages if u not in error_pages])
     rows, groups = _grouping.group_rows(rows, total_pages, group_min_pages)
-    for r in rows:
+    for r in rows + groups:
         r["axe_core_version"] = axe_ver
-    for g in groups:
-        g["axe_core_version"] = axe_ver
+        r["wcag_standard"] = standard_label if use_axe else ""
     n_grouped_rows = sum(1 for r in rows if r.get("group_id"))
     _log(f"Grouped {n_grouped_rows} rows into {len(groups)} repeated issue(s) "
          f"(threshold: {group_min_pages}+ pages)")
@@ -966,7 +990,8 @@ async def audit_all_async(urls: list[str], concurrency: int,
                               "issue_code": "", "issue_message":
                               "No page-specific issues (see repeated issues)",
                               "issue_selector": "", "issue_context": "",
-                              "axe_core_version": axe_ver})
+                              "axe_core_version": axe_ver,
+                              "wcag_standard": standard_label if use_axe else ""})
     page_rows.sort(key=lambda r: r["url"])
 
     group_rows_out = [{**g, "affected_urls": "\n".join(g["affected_urls"])} for g in groups]
@@ -1069,7 +1094,9 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                       use_seo: bool = False, use_content_quality: bool = False,
                       use_anomalies: bool = False, use_performance: bool = False,
                       thin_threshold: int = 50, slow_threshold_ms: int = 3000,
-                      group_min_pages: int = 3, force_reaudit: bool = False):
+                      group_min_pages: int = 3, force_reaudit: bool = False,
+                      wcag_standard: str = wcag.DEFAULT_STANDARD,
+                      best_practices: bool = True):
     _audit_state["start_time"] = time.time()
     _audit_state["done"] = False
     _audit_state["error"] = None
@@ -1125,7 +1152,9 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                                       thin_threshold=thin_threshold,
                                       slow_threshold_ms=slow_threshold_ms,
                                       group_min_pages=group_min_pages,
-                                      force_reaudit=force_reaudit)
+                                      force_reaudit=force_reaudit,
+                                      wcag_standard=wcag_standard,
+                                      best_practices=best_practices)
         except Exception as e:
             _audit_state["error"] = str(e)
             _log(f"ERROR: {e}")
@@ -1201,6 +1230,10 @@ def start_audit():
         slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
         group_min_pages       = max(2, int(body.get("group_min_pages") or 3))
         force_reaudit         = bool(body.get("force_reaudit", False))
+        wcag_standard         = body.get("wcag_standard") or wcag.DEFAULT_STANDARD
+        if wcag_standard not in wcag.STANDARDS:
+            wcag_standard = wcag.DEFAULT_STANDARD
+        best_practices        = bool(body.get("best_practices", True))
         # Optional firewall token. Kept in memory for this audit only.
         audit_auth.configure(base_url,
                              header_name=body.get("auth_header_name", ""),
@@ -1216,7 +1249,7 @@ def start_audit():
                   use_broken_links, check_external_links, use_seo,
                   use_content_quality, use_anomalies, use_performance,
                   thin_threshold, slow_threshold_ms, group_min_pages,
-                  force_reaudit),
+                  force_reaudit, wcag_standard, best_practices),
             daemon=True,
         )
         t.start()

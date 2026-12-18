@@ -23,6 +23,40 @@ AccessibilityAuditor/
 
 ---
 
+## Accessibility standard
+
+Under **Accessibility issues**, choose the standard axe-core audits against:
+
+| Setting | Use for |
+|---|---|
+| **WCAG 2.1 AA (ADA Title II)**, the default | State and local government and public higher ed. This is the technical standard in the DOJ's ADA Title II rule (28 CFR 35.200). |
+| WCAG 2.2 AA | Going beyond the legal minimum. Adds newer criteria such as 2.5.8 Target Size. |
+| WCAG 2.0 AA (Section 508) | Federal agencies and federally funded work under Section 508. |
+| WCAG 2.1 A | A quick first pass at the most basic requirements. |
+
+**Also report best practices** (on by default) adds axe-core's recommended
+rules that go beyond WCAG, such as landmarks and heading order.
+
+Each accessibility finding is labelled with its WCAG success criterion and
+level, for example `1.4.3 Contrast (Minimum) · AA`, or `Best practice`. In the
+results, the **WCAG** filter row separates:
+
+- **WCAG failures:** fail the chosen standard. Critical and serious ones are
+  Errors.
+- **Needs review:** axe-core couldn't decide automatically, for example
+  contrast over a background image. A person needs to check these.
+- **Best practices:** recommended, not required. These are never counted as
+  Errors.
+
+The chosen standard is recorded in the `wcag_standard` column of every CSV.
+Lighthouse's accessibility score uses Lighthouse's own fixed rule set and isn't
+affected by this setting.
+
+Automated testing finds only part of what WCAG requires. Keyboard use, screen
+reader behavior, captions, and content meaning still need manual review.
+
+---
+
 ## Re-running audits (saved results)
 
 Every audit crawls every page, but pages that haven't changed since the last

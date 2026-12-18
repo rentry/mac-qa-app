@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-CACHE_VERSION = 1          # bump when the cached record format or checks change
+CACHE_VERSION = 2          # bump when the cached record format or checks change
 MAX_AGE_DAYS = 90          # entries older than this are ignored and pruned
 
 
