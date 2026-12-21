@@ -466,6 +466,21 @@ LOREM_PATTERNS = [
     r"coming\s+soon",
     r"under\s+construction",
     r"page\s+in\s+progress",
+
+    # WordPress default content left from installation
+    r"hello\s+world!",                              # default first post title
+    r"this\s+is\s+your\s+first\s+post",
+    r"\bsample\s+page\b",                         # default page title (not "sample pages")
+    r"this\s+is\s+an\s+example\s+page",
+    r"bike\s+messenger\s+by\s+day",                # sample page body
+    r"xyz\s+doohickey\s+company",                   # sample page body
+    r"a\s+wordpress\s+commenter",                   # default comment author
+    r"hi,\s+this\s+is\s+a\s+comment",
+    r"just\s+another\s+wordpress\s+site",          # default tagline (older installs)
+    r"suggested\s+text:",                           # unedited privacy policy template
+
+    # Modern Campus snippet scaffolding
+    r"select\s+and\s+edit\s+or\s+delete",           # "Content after: select and edit or delete"
 ]
 _LOREM_RE = re.compile("|".join(LOREM_PATTERNS), re.IGNORECASE)
 

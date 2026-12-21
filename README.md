@@ -1,14 +1,16 @@
-# Accessibility Auditor — macOS App
+# Pin Ball QA — macOS App
 
-A self-contained macOS desktop app that runs website accessibility audits
-using axe-core and Lighthouse, with a browser-based GUI.
+A self-contained macOS desktop app for pre-launch website QA: accessibility
+(axe-core, against WCAG 2.1 AA by default), broken links, SEO metadata,
+readability, placeholder copy and other content flags, response times, and
+optional Lighthouse scores, all from a browser-based GUI.
 
 ---
 
 ## Project structure
 
 ```
-AccessibilityAuditor/
+auditor_app/
 ├── launcher.py               ← App entry point (PyInstaller target)
 ├── audit_server.py           ← Flask backend (audit logic)
 ├── audit_gui.html            ← Browser-based GUI frontend
@@ -16,7 +18,7 @@ AccessibilityAuditor/
 ├── page_auditor.py           ← Playwright + axe-core page audits
 ├── issue_grouping.py         ← Groups issues repeated across pages
 ├── setup_checker.py          ← First-run dependency installer
-├── AccessibilityAuditor.spec ← PyInstaller build config
+├── PinBallQA.spec           ← PyInstaller build config
 ├── build_mac.sh              ← One-command build script
 └── README.md                 ← This file
 ```
@@ -39,16 +41,31 @@ rules that go beyond WCAG, such as landmarks and heading order.
 
 Each accessibility finding is labelled with its WCAG success criterion and
 level, for example `1.4.3 Contrast (Minimum) · AA`, or `Best practice`. In the
-results, the **WCAG** filter row separates:
+results, selecting the **Accessibility** filter shows a **Show** dropdown with:
 
-- **WCAG failures:** fail the chosen standard. Critical and serious ones are
-  Errors.
+- **Failures of the chosen standard,** e.g. "WCAG 2.1 AA (ADA Title II)
+  failures". Critical and serious ones are Errors.
+- **Each failed success criterion,** e.g. "1.4.3 Contrast (Minimum)", to work
+  through one requirement at a time.
 - **Needs review:** axe-core couldn't decide automatically, for example
   contrast over a background image. A person needs to check these.
 - **Best practices:** recommended, not required. These are never counted as
   Errors.
 
 The chosen standard is recorded in the `wcag_standard` column of every CSV.
+
+## Results view
+
+- **Page-specific** lists issues unique to each page. **Repeated issues** lists
+  issues found on many pages once each, with the pages they're on. Every
+  finding together is in the "All findings" CSV.
+- Filter by check: Accessibility, Broken links, SEO, Readability, or Content
+  flags. On the Page-specific tab, a count like `0 +1` means no page-specific
+  rows but one matching repeated issue.
+- Sort any column, including **Type** (Error, Warning, Notice), by clicking its
+  header.
+- **Lighthouse is off by default** because it's the slowest check. When it
+  doesn't run, its score cards and columns are hidden.
 Lighthouse's accessibility score uses Lighthouse's own fixed rule set and isn't
 affected by this setting.
 
@@ -81,7 +98,7 @@ sites that don't add a version number to their stylesheet URLs. Those changes
 aren't visible in the page markup.
 
 Saved results are kept per site for 90 days in
-`~/Library/Application Support/AccessibilityAuditor/cache/`. They contain no
+`~/Library/Application Support/PinBallQA/cache/`. They contain no
 page HTML and no credentials. **Clear saved results** in the app deletes them
 for the current site.
 
@@ -173,8 +190,8 @@ chmod +x build_mac.sh
 ```
 
 This produces:
-- `dist/AccessibilityAuditor.app` — the double-clickable app
-- `dist/AccessibilityAuditor.zip` — ready to share with teammates
+- `dist/Pin Ball QA.app` — the double-clickable app
+- `dist/PinBallQA.zip` — ready to share with teammates
 
 The build takes 1–3 minutes. You only need to rebuild when the code changes.
 
@@ -182,8 +199,8 @@ The build takes 1–3 minutes. You only need to rebuild when the code changes.
 
 ## For teammates: installing
 
-1. Download and unzip `AccessibilityAuditor.zip`
-2. Drag `AccessibilityAuditor.app` to your Applications folder
+1. Download and unzip `PinBallQA.zip`
+2. Drag `Pin Ball QA.app` to your Applications folder
 3. Double-click to open
 
 **First launch only:** A setup window will appear and automatically install:
@@ -216,9 +233,9 @@ Results are saved to the output folder chosen in the app (Desktop by default):
 
 | File | What it's for |
 |---|---|
-| `accessibility_audit.csv` | **Start here.** Issues specific to each page. Issues repeated across many pages are removed. |
-| `accessibility_audit_repeated.csv` | One row per repeated issue, with its scope and every affected URL. |
-| `accessibility_audit_all.csv` | Every finding on every page, with `scope`, `group_id`, and `pages_affected` columns for filtering. |
+| `qa_results.csv` | **Start here.** Issues specific to each page. Issues repeated across many pages are removed. |
+| `qa_results_repeated.csv` | One row per repeated issue, with its scope and every affected URL. |
+| `qa_results_all.csv` | Every finding on every page, with `scope`, `group_id`, and `pages_affected` columns for filtering. |
 
 ### How repeated issues are grouped
 

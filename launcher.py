@@ -1,5 +1,5 @@
 """
-launcher.py — PyInstaller entry point for AccessibilityAuditor.app (macOS)
+launcher.py — PyInstaller entry point for Pin Ball QA.app (macOS)
 
 Spawn-loop fix strategy:
   PyInstaller on macOS re-executes the entire frozen binary for every
@@ -33,7 +33,7 @@ if _is_worker:
 # ── STEP 2: single-instance lock — prevent double-launches ───────────────────
 import fcntl, tempfile
 
-_LOCK_PATH = os.path.join(tempfile.gettempdir(), "accessibility_auditor.lock")
+_LOCK_PATH = os.path.join(tempfile.gettempdir(), "pinball_qa.lock")
 _lock_file = open(_LOCK_PATH, "w")
 try:
     fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -72,7 +72,7 @@ def run_setup_window(on_complete):
     from tkinter import ttk
 
     root = tk.Tk()
-    root.title("Accessibility Auditor — First-time Setup")
+    root.title("Pin Ball QA — First-time Setup")
     root.geometry("480x260")
     root.resizable(False, False)
     root.configure(bg="#1e1e2e")
@@ -86,7 +86,7 @@ def run_setup_window(on_complete):
 
     pad = dict(padx=30)
 
-    tk.Label(root, text="Setting up Accessibility Auditor",
+    tk.Label(root, text="Setting up Pin Ball QA",
              bg="#1e1e2e", fg="#e8eaf2",
              font=("SF Pro Display", 16, "bold")).pack(pady=(28, 4), **pad)
     tk.Label(root, text="Installing required tools. This only happens once.\nIf prompted, click Install to allow Xcode Command Line Tools to install.",
@@ -283,7 +283,7 @@ def launch():
         def _run_with_picker(port):
             root = tk.Tk()
             root_ref[0] = root
-            root.title("Accessibility Auditor")
+            root.title("Pin Ball QA")
             root.geometry("300x120")
             root.resizable(False, False)
             root.configure(bg="#161920")
@@ -293,7 +293,7 @@ def launch():
             root.geometry(f"300x120+{x}+40")
             root.lift()
 
-            tk.Label(root, text="◉  Accessibility Auditor running",
+            tk.Label(root, text="◉  Pin Ball QA running",
                      bg="#161920", fg="#3dd68c",
                      font=("SF Pro Text", 11, "bold")).pack(pady=(16, 6), padx=16, anchor="w")
             tk.Label(root, text=f"Server at http://localhost:{port}",

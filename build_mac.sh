@@ -1,20 +1,20 @@
 #!/bin/bash
 # build_mac.sh
 #
-# Builds AccessibilityAuditor.app for macOS.
+# Builds "Pin Ball QA.app" for macOS.
 # Run this from the project root directory:
 #
 #   chmod +x build_mac.sh
 #   ./build_mac.sh
 #
-# Output: dist/AccessibilityAuditor.app
+# Output: "dist/Pin Ball QA.app" and dist/PinBallQA.zip
 # Distribute that .app file (or zip it) to teammates.
 
 set -e
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Accessibility Auditor — macOS build"
+echo "  Pin Ball QA — macOS build"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
@@ -40,7 +40,7 @@ $PYTHON -m pip install --quiet \
 echo "✓ Python packages ready"
 
 # ── 3. Check all required source files are present ────────────────────────────
-REQUIRED=("launcher.py" "audit_server.py" "setup_checker.py" "audit_gui.html" "qa_checks.py" "page_auditor.py" "issue_grouping.py" "audit_auth.py" "login_window.py" "audit_cache.py" "wcag.py" "AccessibilityAuditor.spec")
+REQUIRED=("launcher.py" "audit_server.py" "setup_checker.py" "audit_gui.html" "qa_checks.py" "page_auditor.py" "issue_grouping.py" "audit_auth.py" "login_window.py" "audit_cache.py" "wcag.py" "PinBallQA.spec")
 for f in "${REQUIRED[@]}"; do
     if [ ! -f "$f" ]; then
         echo "✗ Missing required file: $f"
@@ -59,10 +59,10 @@ echo "✓ Clean"
 echo ""
 echo "→ Building .app bundle (this takes 1–3 minutes)…"
 echo ""
-$PYTHON -m PyInstaller AccessibilityAuditor.spec --noconfirm
+$PYTHON -m PyInstaller PinBallQA.spec --noconfirm
 
 # ── 6. Verify output ───────────────────────────────────────────────────────────
-APP="dist/AccessibilityAuditor.app"
+APP="dist/Pin Ball QA.app"
 if [ ! -d "$APP" ]; then
     echo ""
     echo "✗ Build failed — $APP not found."
@@ -73,16 +73,16 @@ fi
 echo ""
 echo "→ Creating zip for distribution…"
 cd dist
-zip -qr "AccessibilityAuditor.zip" "AccessibilityAuditor.app"
+zip -qr "PinBallQA.zip" "Pin Ball QA.app"
 cd ..
-SIZE=$(du -sh "dist/AccessibilityAuditor.zip" | cut -f1)
+SIZE=$(du -sh "dist/PinBallQA.zip" | cut -f1)
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  ✓ Build complete!"
 echo ""
-echo "  App:  dist/AccessibilityAuditor.app"
-echo "  Zip:  dist/AccessibilityAuditor.zip ($SIZE)"
+echo "  App:  dist/Pin Ball QA.app"
+echo "  Zip:  dist/PinBallQA.zip ($SIZE)"
 echo ""
 echo "  Share the .zip with teammates."
 echo "  They unzip it, double-click the .app,"

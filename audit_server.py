@@ -746,6 +746,8 @@ async def audit_all_async(urls: list[str], concurrency: int,
             seo=use_seo, content=use_content_quality, anomalies=use_anomalies,
             performance=use_performance, thin=thin_threshold,
             slow=slow_threshold_ms, logged_in=audit_auth.logged_in(),
+            # New placeholder phrases must re-check cached pages
+            placeholders=_qa.LOREM_PATTERNS if QA_AVAILABLE else [],
         ),
         enabled=not force_reaudit,
     )
@@ -1215,10 +1217,10 @@ def start_audit():
         # output_dir is the user-chosen folder; derive paths from it
         output_dir  = body.get("output_dir") or str(Path.home() / "Desktop")
         output_dir  = output_dir.rstrip("/")
-        output_csv  = body.get("output_csv") or os.path.join(output_dir, "accessibility_audit.csv")
+        output_csv  = body.get("output_csv") or os.path.join(output_dir, "qa_results.csv")
         dry_run          = bool(body.get("dry_run", False))
         rate_limit_delay = float(body.get("rate_limit_delay") or 0.0)
-        use_lighthouse        = bool(body.get("use_lighthouse", True))
+        use_lighthouse        = bool(body.get("use_lighthouse", False))
         use_axe               = bool(body.get("use_axe", True))
         use_broken_links      = bool(body.get("use_broken_links", False))
         check_external_links  = bool(body.get("check_external_links", False))

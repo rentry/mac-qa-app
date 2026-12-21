@@ -42,7 +42,15 @@ MAX_AGE_DAYS = 90          # entries older than this are ignored and pruned
 def cache_dir() -> Path:
     mac = Path.home() / "Library" / "Application Support"
     base = mac if mac.exists() else Path.home() / ".local" / "share"
-    d = base / "AccessibilityAuditor" / "cache"
+    d = base / "PinBallQA" / "cache"
+    old = base / "AccessibilityAuditor" / "cache"
+    if old.exists() and not d.exists():
+        # Saved results from before the rename move with the app.
+        d.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            old.rename(d)
+        except OSError:
+            pass
     d.mkdir(parents=True, exist_ok=True)
     return d
 
