@@ -1357,6 +1357,18 @@ function buildA11ySelect(rows, groups) {
   }
 }
 
+function onSearch() {
+  searchQ = document.getElementById('search-input').value.toLowerCase();
+  page = 1;
+  applyFilters();
+}
+
+function sortBy(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = true; }
+  applyFilters();
+}
+
 function setView(v) {
   view = v;
   document.querySelectorAll('.view-tab').forEach(t => {
@@ -1406,10 +1418,27 @@ function applyFilters() {
   renderPagination();
 }
 
+// Sort values as people read them: Type by severity, Source by its label,
+// scope by reach, numbers numerically. Blank values always sort last.
+const TYPE_RANK  = { error: 0, warning: 1, notice: 2, info: 3 };
+const SCOPE_RANK = { sitewide: 0, section: 1, repeated: 2 };
+const SOURCE_LABEL = { axe: 'accessibility', broken_links: 'broken link', seo_metadata: 'SEO',
+                       content_quality: 'readability', anomalies: 'content flag', performance: 'performance' };
+
+function sortValue(r, key) {
+  const v = r[key];
+  if (v === '' || v === null || v === undefined) return null;
+  if (key === 'issue_type') return TYPE_RANK[v] ?? 9;
+  if (key === 'scope') return SCOPE_RANK[v] ?? 9;
+  if (key === 'source') return (SOURCE_LABEL[v] || v).toLowerCase();
+  if (!isNaN(+v)) return +v;
+  return String(v).toLowerCase();
+}
+
 function cmp(key) {
   return (a, b) => {
-    let va = a[key] ?? '', vb = b[key] ?? '';
-    if (va !== '' && vb !== '' && !isNaN(+va) && !isNaN(+vb)) { va = +va; vb = +vb; }
+    const va = sortValue(a, key), vb = sortValue(b, key);
+    if (va === null || vb === null) return va === vb ? 0 : (va === null ? 1 : -1);
     if (va < vb) return sortAsc ? -1 : 1;
     if (va > vb) return sortAsc ? 1 : -1;
     return 0;
