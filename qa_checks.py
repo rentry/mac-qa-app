@@ -114,7 +114,8 @@ _link_cache_lock = threading.Lock()
 
 # Status codes that usually mean "this site blocks bots", not "this link is
 # broken". Links returning these get a second check in a real browser.
-BOT_BLOCK_STATUSES = {401, 403, 405, 406, 429, 451, 999}
+BOT_BLOCK_STATUSES = {401, 403, 405, 406, 429, 451, 999,
+                      520, 521, 522, 523, 524, 525, 526, 530}  # Cloudflare 52x
 
 
 def reset_link_cache():
@@ -156,12 +157,15 @@ def extract_links(url: str, soup) -> list[dict]:
     """
     if not soup:
         return []
+    # Relative links resolve against the page's <base href> when it has one.
+    base_tag = soup.find("base", href=True)
+    base = urljoin(url, base_tag["href"].strip()) if base_tag else url
     links, seen = [], set()
     for a in soup.find_all("a", href=True):
         href = a["href"].strip()
         if not href or href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
             continue
-        abs_url = urljoin(url, href)
+        abs_url = urljoin(base, href)
         if urlparse(abs_url).scheme not in ("http", "https"):
             continue
         norm = abs_url.split("#")[0]
@@ -169,14 +173,57 @@ def extract_links(url: str, soup) -> list[dict]:
             continue
         seen.add(norm)
         text = (a.get_text(strip=True) or a.get("aria-label") or href)[:80]
-        links.append({"url": norm, "text": text})
+        links.append({"url": norm, "text": text, "where": _link_location(a)})
     return links
+
+
+_LANDMARKS = {
+    "header": "header", "nav": "navigation", "footer": "footer",
+    "aside": "sidebar", "main": "main content",
+}
+_ROLE_LANDMARKS = {
+    "banner": "header", "navigation": "navigation", "contentinfo": "footer",
+    "complementary": "sidebar", "main": "main content",
+}
+
+
+def _link_location(a) -> str:
+    """Nearest page region a link sits in, for triage ("footer" links are
+    template fixes; "main content" links are editor fixes)."""
+    for parent in a.parents:
+        name = getattr(parent, "name", None)
+        if not name:
+            break
+        role = (parent.get("role") or "").lower() if hasattr(parent, "get") else ""
+        if role in _ROLE_LANDMARKS:
+            return _ROLE_LANDMARKS[role]
+        if name in _LANDMARKS:
+            return _LANDMARKS[name]
+    return "page body"
+
+
+_FILE_KINDS = {
+    ".pdf": "PDF", ".doc": "Word file", ".docx": "Word file", ".xls": "Excel file",
+    ".xlsx": "Excel file", ".ppt": "PowerPoint file", ".pptx": "PowerPoint file",
+    ".xml": "XML data file", ".json": "JSON data file", ".rss": "RSS feed",
+    ".atom": "Atom feed", ".ics": "calendar file", ".csv": "CSV file",
+    ".zip": "zip file", ".mp3": "audio file", ".mp4": "video file",
+}
+
+
+def _file_kind(url: str) -> str:
+    path = urlparse(url).path.lower()
+    for ext, kind in _FILE_KINDS.items():
+        if path.endswith(ext):
+            return kind
+    return ""
 
 
 def check_links(links: list[dict], base_url: str,
                 check_external: bool = False,
                 visited_urls: set = None,
-                canon=None) -> list:
+                canon=None,
+                is_internal=None) -> list:
     """
     Check the status of links from extract_links.
 
@@ -198,25 +245,29 @@ def check_links(links: list[dict], base_url: str,
 
     for link in links:
         norm, link_text = link["url"], link["text"]
-        is_internal = urlparse(norm).netloc.lower().removeprefix("www.") == base_host
-        if not is_internal and not check_external:
+        internal = (is_internal(norm) if is_internal else
+                    urlparse(norm).netloc.lower().removeprefix("www.") == base_host)
+        if not internal and not check_external:
             continue
         if audit_auth.is_unsafe_when_logged_in(norm):
             continue  # requesting a logout/admin link would end the session
-        if is_internal and visited_urls:
+        if internal and visited_urls:
             key = canon(norm) if canon else norm
             if key in visited_urls or norm in visited_urls:
                 continue
 
-        link_type = "internal" if is_internal else "external"
+        link_type = "internal" if internal else "external"
+        where = link.get("where", "")
+        kind = _file_kind(norm)
+        context = f'Link text: "{link_text}"' + (f" · in {where}" if where else "")
         status, err = _check_link_status(norm)
         if status is not None and status >= 400:
             findings.append(_finding(
                 "broken_links",
                 f"http_{status}_{link_type}",
                 "error",
-                f"Broken link ({status}): {norm}",
-                f'Link text: "{link_text}"',
+                f"Broken link ({status}{', ' + kind if kind else ''}): {norm}",
+                context,
                 target=norm, link_type=link_type, status=status,
                 link_text=link_text,
             ))
@@ -226,7 +277,7 @@ def check_links(links: list[dict], base_url: str,
                 f"unreachable_{link_type}",
                 "warning",
                 f"Link unreachable: {norm}",
-                err or "",
+                context + (f" · {err}" if err else ""),
                 target=norm, link_type=link_type, status=None,
                 link_text=link_text,
             ))

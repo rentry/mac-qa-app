@@ -249,6 +249,27 @@ found on at least N pages. N defaults to 3 and can be changed in the app.
 
 Duplicate titles and meta descriptions are always grouped, even across 2 pages.
 
+### Site scope: redirects and subdomains
+
+- **Subdomains are excluded by default.** Links to `athletics.example.edu` from
+  `www.example.edu` aren't crawled or audited, since subdomains are often
+  separate systems (athletics, catalog, library) outside a project's scope.
+  Tick **Include subdomains** to audit them as part of the site.
+- **Links that redirect off the site aren't audited.** If `/athletics`
+  redirects to a subdomain or another domain, it's skipped, and the pages that
+  link to it get a notice: "Link leaves the site (not audited)".
+- **Links that redirect within the site** are audited once, at their final
+  address, and pages linking to the old address get a "Link redirects" notice
+  so the link can be updated.
+
+### Triage information on broken links
+
+Each broken link shows where it sits on the page (header, navigation, main
+content, sidebar, footer). Header, navigation, and footer links are usually
+template fixes, and main-content links are usually editor fixes. Links to
+files say what kind they are, e.g. `Broken link (404, PDF)` or
+`Broken link (404, XML data file)`.
+
 ### Error pages and link checks
 
 - Pages that return 4xx/5xx (or look like a "Page not found" page served with a

@@ -637,6 +637,17 @@
       </div>
 
       <div class="field">
+        <label class="auth-remember" style="margin-top:0">
+          <input type="checkbox" id="include-subdomains" /> Include subdomains
+        </label>
+        <p class="auth-note" style="margin:.3rem 0 0">
+          Also crawl and audit subdomains, like athletics.example.edu for
+          www.example.edu. Leave off when those are separate sites outside
+          your scope; links to them are noted but not audited.
+        </p>
+      </div>
+
+      <div class="field">
         <label style="margin-bottom:.4rem;display:block">Checks to run</label>
         <div class="checks-grid">
 
@@ -918,7 +929,7 @@
         <div class="filter-group" role="group" aria-label="Filter by check">
           <button type="button" class="chip" data-group="check" data-value="all" aria-pressed="true">All checks<span class="n"></span></button>
           <button type="button" class="chip" data-group="check" data-value="axe" title="axe-core results for the standard chosen in settings">Accessibility<span class="n"></span></button>
-          <button type="button" class="chip" data-group="check" data-value="broken_links" title="Links and pages that return errors (404, 500…), or links that couldn't be verified">Broken links<span class="n"></span></button>
+          <button type="button" class="chip" data-group="check" data-value="broken_links" title="Broken links and pages (404, 500…), links that couldn't be verified, and links that redirect">Links<span class="n"></span></button>
           <button type="button" class="chip" data-group="check" data-value="seo_metadata" title="Titles, meta descriptions, H1s, canonical and Open Graph tags, duplicates">SEO<span class="n"></span></button>
           <button type="button" class="chip" data-group="check" data-value="content_quality" title="Reading grade level, thin or empty pages">Readability<span class="n"></span></button>
           <button type="button" class="chip" data-group="check" data-value="anomalies" title="Placeholder copy, images missing alt, links with no text, insecure (HTTP) resources">Content flags<span class="n"></span></button>
@@ -934,7 +945,7 @@
               <h3>Checks</h3>
               <dl>
                 <dt>Accessibility</dt><dd>axe-core scan against the standard chosen in settings (WCAG 2.1 AA by default, the ADA Title II standard). Select it to filter by failures of that standard, a single success criterion, items that need review, or best practices.</dd>
-                <dt>Broken links</dt><dd>Links or pages returning errors such as 404 or 500.</dd>
+                <dt>Links</dt><dd>Broken links and pages (404, 500…), with where each link sits on the page (header, navigation, main content, sidebar, footer). Also notes links that redirect, including links that leave the site, which aren't audited unless they're on an included subdomain.</dd>
                 <dt>SEO</dt><dd>Titles, descriptions, H1s, canonical and Open Graph tags, duplicates across pages.</dd>
                 <dt>Readability</dt><dd>Reading grade level, thin or empty pages.</dd>
                 <dt>Content flags</dt><dd>Placeholder copy, images missing alt, links with no text, insecure (HTTP) resources.</dd>
@@ -1066,6 +1077,7 @@ async function startAudit() {
     thin_threshold:       +document.getElementById('thin-threshold').value || 50,
     slow_threshold_ms:    +document.getElementById('slow-threshold').value || 3000,
     group_min_pages:      Math.max(2, +document.getElementById('group-min').value || 3),
+    include_subdomains:   document.getElementById('include-subdomains').checked,
     ...authFields(),
     force_reaudit:        document.getElementById('force-reaudit').checked,
     wcag_standard:        document.getElementById('wcag-standard').value,
@@ -1422,7 +1434,7 @@ function applyFilters() {
 // scope by reach, numbers numerically. Blank values always sort last.
 const TYPE_RANK  = { error: 0, warning: 1, notice: 2, info: 3 };
 const SCOPE_RANK = { sitewide: 0, section: 1, repeated: 2 };
-const SOURCE_LABEL = { axe: 'accessibility', broken_links: 'broken link', seo_metadata: 'SEO',
+const SOURCE_LABEL = { axe: 'accessibility', broken_links: 'link', seo_metadata: 'SEO',
                        content_quality: 'readability', anomalies: 'content flag', performance: 'performance' };
 
 function sortValue(r, key) {
@@ -1588,7 +1600,7 @@ function sourceBadge(source) {
     'performance': '#1a3d3d',
   };
   const bg = colors[s] || 'var(--surface2)';
-  const names = { axe: 'accessibility', broken_links: 'broken link', seo_metadata: 'SEO',
+  const names = { axe: 'accessibility', broken_links: 'link', seo_metadata: 'SEO',
                   content_quality: 'readability', anomalies: 'content flag', performance: 'performance' };
   const label = names[s] || s || '—';
   return `<span class="badge" style="background:${bg};border:none;font-size:.68rem">${escHtml(label)}</span>`;

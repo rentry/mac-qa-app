@@ -233,11 +233,20 @@ def canonicalize(url: str) -> str:
     return urlunparse(cleaned)
 
 
+# When True, subdomains of the audited site (e.g. athletics.example.edu for
+# www.example.edu) count as part of it: crawled, audited, and link-checked as
+# internal. Off by default — subdomains are often separate systems run by
+# other teams or vendors (athletics, catalog, library) and out of scope.
+_include_subdomains: bool = False
+
+
 def same_site(url1: str, url2: str, base: str) -> bool:
     try:
         h1 = urlparse(url1).netloc.lower().removeprefix("www.")
         h2 = urlparse(base).netloc.lower().removeprefix("www.")
-        return h1 != "" and h1 == h2
+        if not h1:
+            return False
+        return h1 == h2 or (_include_subdomains and h1.endswith("." + h2))
     except Exception:
         return False
 
@@ -336,6 +345,15 @@ _link_graph: dict[str, set[str]] = {}
 
 # url → markup fingerprint, taken during the crawl (see audit_cache).
 _crawl_fp: dict[str, str] = {}
+
+# Crawled URLs that redirected: url → (final URL, "offsite" | "internal").
+# Off-site redirects (another domain, or a subdomain when subdomains are
+# excluded) aren't audited; internal ones are audited once, at the final URL.
+_crawl_redirects: dict[str, tuple[str, str]] = {}
+
+# (source page, target URL) → where the link sits on the source page
+# ("header", "navigation", "main content", "sidebar", "footer", "page body").
+_link_where: dict[tuple[str, str], str] = {}
 
 
 async def _fetch_text(page, url: str) -> tuple[int | None, str, str]:
@@ -439,6 +457,8 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
     global _site_host
     _link_graph.clear()
     _crawl_fp.clear()
+    _crawl_redirects.clear()
+    _link_where.clear()
     _site_host = ""
     unlimited = max_pages <= 0
     visited: set[str] = set()
@@ -487,9 +507,11 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                           key=lambda u: (urlparse(u).path.rstrip("/").count("/"), u))
         to_visit.insert(0, home)
 
+        redirect_stubs: set[str] = set()   # URLs that only redirect elsewhere
+
         def _counted() -> int:
-            # Files and error pages don't use up the page limit.
-            return len(visited) - len(non_pages) - len(error_seen)
+            # Files, error pages and redirects don't use up the page limit.
+            return len(visited) - len(non_pages) - len(error_seen) - len(redirect_stubs)
 
         while to_visit and (unlimited or _counted() < max_pages):
             url = to_visit.pop(0)
@@ -514,8 +536,37 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                     non_pages.add(url)
                     _log(f"  ↳ not a web page ({ctype.split(';')[0]}) — skipped")
                     continue
-                hrefs = await page.eval_on_selector_all(
-                    "a[href]", "els => els.map(e => e.getAttribute('href'))")
+
+                # Redirects. Off-site destinations (another domain, or a
+                # subdomain when subdomains are excluded) are recorded but not
+                # audited. Internal redirects are audited once, under the
+                # final URL, so the same page isn't audited twice.
+                landed = page.url
+                final = canonicalize(landed)
+                if final != url and not audit_auth.looks_like_login_redirect(url, landed):
+                    redirect_stubs.add(url)
+                    if not same_site(final, final, site_root):
+                        _crawl_redirects[url] = (landed, "offsite")
+                        _log(f"  ↳ redirects to {urlparse(landed).netloc} — not audited")
+                        continue
+                    _crawl_redirects[url] = (final, "internal")
+                    if final in visited:
+                        continue
+                    visited.add(final)
+                    order.append(final)
+                    url = final
+
+                # e.href is the browser-resolved address, which honours the
+                # page's real location and any <base href>.
+                link_js = """els => els.map(e => {
+                        const r = e.closest('header,[role=banner]') ? 'header'
+                          : e.closest('nav,[role=navigation]') ? 'navigation'
+                          : e.closest('footer,[role=contentinfo]') ? 'footer'
+                          : e.closest('aside,[role=complementary]') ? 'sidebar'
+                          : e.closest('main,[role=main]') ? 'main content' : 'page body';
+                        return [e.href || e.getAttribute('href'), r];
+                    })"""
+                hrefs = await page.eval_on_selector_all("a[href]", link_js)
                 if not hrefs:
                     # Menus built by JavaScript may not exist yet at
                     # domcontentloaded; give the page a moment to finish.
@@ -523,8 +574,7 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                         await page.wait_for_load_state("networkidle", timeout=10000)
                     except Exception:
                         pass
-                    hrefs = await page.eval_on_selector_all(
-                        "a[href]", "els => els.map(e => e.getAttribute('href'))")
+                    hrefs = await page.eval_on_selector_all("a[href]", link_js)
 
                 # Resolve relative links against where the page actually ended
                 # up, not the URL requested (they differ after a redirect).
@@ -537,7 +587,7 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                 if resp and resp.status >= 400:
                     error_seen.add(url)
                 new_links = {}   # dict keeps the links in page order
-                for href in hrefs or []:
+                for href, where in hrefs or []:
                     if not href or href.startswith(("javascript:", "data:", "#")):
                         continue
                     abs_url = canonicalize(urljoin(here, href))
@@ -545,6 +595,7 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
                         new_links[abs_url] = None
                         if abs_url != url:
                             _link_graph.setdefault(abs_url, set()).add(url)
+                            _link_where.setdefault((url, abs_url), where)
                 queued = set(to_visit)
                 to_visit.extend(u for u in new_links if u not in visited and u not in queued)
 
@@ -583,8 +634,11 @@ async def crawl_site(base_url: str, max_pages: int) -> list[str]:
 
         await browser.close()
 
-    pages = [u for u in order if u not in non_pages]
+    pages = [u for u in order if u not in non_pages and u not in redirect_stubs]
+    offsite = sum(1 for _, kind in _crawl_redirects.values() if kind == "offsite")
     extra = f" ({len(non_pages)} non-page file(s) skipped)" if non_pages else ""
+    if offsite:
+        extra += f" ({offsite} link(s) redirect to other sites, not audited)"
     _log(f"Crawl complete — {len(pages)} pages discovered{extra}")
     return pages
 
@@ -779,7 +833,8 @@ async def audit_all_async(urls: list[str], concurrency: int,
                     findings += await asyncio.get_running_loop().run_in_executor(
                         None, lambda: _qa.check_links(
                             cached.get("links", []), base_url,
-                            check_external_links, url_set, canon=canonicalize))
+                            check_external_links, url_set, canon=canonicalize,
+                            is_internal=lambda u: same_site(u, u, base_url)))
                 pages[url] = {"base_row": cached["base_row"],
                               "issues": cached["issues"], "findings": findings}
                 _audit_state["audited_urls"] += 1
@@ -811,6 +866,12 @@ async def audit_all_async(urls: list[str], concurrency: int,
                 title         = page_result.get("title", "")
                 final_url     = page_result.get("final_url", url)
                 redirected    = page_result.get("redirected", False)
+
+            if final_url and not same_site(final_url, final_url, base_url):
+                _crawl_redirects[url] = (final_url, "offsite")
+                _log(f"  ↳ {url} redirected to {urlparse(final_url).netloc} — not audited")
+                _audit_state["audited_urls"] += 1
+                return
 
             # ── Error pages: record once, skip every other check ─────────────
             # A 404 page's title, content and markup belong to the server's
@@ -845,11 +906,12 @@ async def audit_all_async(urls: list[str], concurrency: int,
             if QA_AVAILABLE:
                 if soup is not None:
                     if use_broken_links:
-                        links = _qa.extract_links(url, soup)
+                        links = _qa.extract_links(final_url or url, soup)
                         qa_findings += await asyncio.get_running_loop().run_in_executor(
                             None, lambda: _qa.check_links(
                                 links, base_url, check_external_links,
-                                url_set, canon=canonicalize))
+                                url_set, canon=canonicalize,
+                                is_internal=lambda u: same_site(u, u, base_url)))
                     if use_anomalies:
                         qa_findings += _qa.check_anomalies(url, soup, html or "")
                     if use_seo:
@@ -912,10 +974,11 @@ async def audit_all_async(urls: list[str], concurrency: int,
                      if r in pages and r not in error_pages]
         if referrers:
             for ref in referrers:
+                where = _link_where.get((ref, bad_url), "")
                 pages[ref]["findings"].append(_qa._finding(
                     "broken_links", f"http_{status}_internal", "error",
                     f"Broken link ({reason}): {bad_url}",
-                    "Internal page returns an error"))
+                    "Internal page returns an error" + (f" · in {where}" if where else "")))
         else:
             # Not linked from any audited page (e.g. only listed in the
             # sitemap) — report it against itself.
@@ -923,6 +986,24 @@ async def audit_all_async(urls: list[str], concurrency: int,
                 "broken_links", f"http_{status}_page", "error",
                 f"Page returns an error ({reason})",
                 "No audited page links here — check the sitemap"))
+
+    # ── Links that redirect → notices on the pages that link to them ─────────
+    if use_broken_links and QA_AVAILABLE:
+        for src, (dest, kind) in _crawl_redirects.items():
+            referrers = [r for r in sorted(_link_graph.get(src, ()))
+                         if r in pages and r not in error_pages]
+            for ref in referrers:
+                if kind == "offsite":
+                    pages[ref]["findings"].append(_qa._finding(
+                        "broken_links", "redirect_offsite", "notice",
+                        f"Link leaves the site (not audited): {src} → {dest}",
+                        "Redirects to another domain or subdomain. Turn on "
+                        "'Include subdomains' to audit subdomains too."))
+                else:
+                    pages[ref]["findings"].append(_qa._finding(
+                        "broken_links", "redirect_internal", "notice",
+                        f"Link redirects: {src} → {dest}",
+                        "Point the link straight at the final address"))
 
     # ── Duplicate titles / descriptions (whole-site view) ────────────────────
     if QA_AVAILABLE and use_seo:
@@ -1098,7 +1179,10 @@ def _run_audit_thread(base_url: str, max_pages: int, concurrency: int,
                       thin_threshold: int = 50, slow_threshold_ms: int = 3000,
                       group_min_pages: int = 3, force_reaudit: bool = False,
                       wcag_standard: str = wcag.DEFAULT_STANDARD,
-                      best_practices: bool = True):
+                      best_practices: bool = True,
+                      include_subdomains: bool = False):
+    global _include_subdomains
+    _include_subdomains = include_subdomains
     _audit_state["start_time"] = time.time()
     _audit_state["done"] = False
     _audit_state["error"] = None
@@ -1232,6 +1316,7 @@ def start_audit():
         slow_threshold_ms     = int(body.get("slow_threshold_ms") or 3000)
         group_min_pages       = max(2, int(body.get("group_min_pages") or 3))
         force_reaudit         = bool(body.get("force_reaudit", False))
+        include_subdomains    = bool(body.get("include_subdomains", False))
         wcag_standard         = body.get("wcag_standard") or wcag.DEFAULT_STANDARD
         if wcag_standard not in wcag.STANDARDS:
             wcag_standard = wcag.DEFAULT_STANDARD
@@ -1251,7 +1336,8 @@ def start_audit():
                   use_broken_links, check_external_links, use_seo,
                   use_content_quality, use_anomalies, use_performance,
                   thin_threshold, slow_threshold_ms, group_min_pages,
-                  force_reaudit, wcag_standard, best_practices),
+                  force_reaudit, wcag_standard, best_practices,
+                  include_subdomains),
             daemon=True,
         )
         t.start()
